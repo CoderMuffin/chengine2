@@ -8,7 +8,7 @@ pub struct Piece {
 }
 
 impl Piece {
-    pub const VALUE_KING: i32 = 99999;
+    pub const VALUE_KING: i32 = 10000;
     pub const VALUE_QUEEN: i32 = 850;
     pub const VALUE_ROOK: i32 = 500;
     pub const VALUE_BISHOP: i32 = 350;
@@ -151,7 +151,6 @@ impl Piece {
 
                 if castle_info.kingside {
                     let mut can_castle = true;
-                    println!("{:?} {:?}", board.fen(Color::White), from);
                     let dest = (from + (-2, 0)).unwrap();
                     for sq in [(from + (-1, 0)).unwrap(), dest] {
                         if board.occupied(sq) || board.is_in_check(sq, self.color) {

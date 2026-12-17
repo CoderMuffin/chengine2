@@ -1,63 +1,163 @@
 use super::*;
-use gpui::{
-    App, AppContext, Bounds, Context, IntoElement, ParentElement, QuitMode, Render, SharedString,
-    Styled, TaskExt, Window, WindowBounds, WindowOptions, div, px, rgb, size,
-};
-use gpui_platform::application;
- 
+
+use eframe::egui;
+
 pub struct WindowBoardDisplay {
-    text: SharedString,
-}
- 
-impl Render for WindowBoardDisplay {
-    fn render(&mut self, _window: &mut Window, _cx: &mut Context<Self>) -> impl IntoElement {
-        div()
-            .size_full()
-            .flex()
-            .justify_center()
-            .items_center()
-            .bg(rgb(0x505050))
-            .border_1()
-            .border_color(rgb(0x0000ff))
-            .text_xl()
-            .text_color(rgb(0xffffff))
-            .child(format!("Hello, {}!", self.text))
-    }
-}
-
-impl BoardDisplay for WindowBoardDisplay {
-    fn get_command(&mut self, board: &Board, color: Color) -> BoardDriverCommand {
-        todo!()
-    }
-
-    fn set_board(&mut self, board: &Board, info: BoardDisplayInfo) {
-        todo!()
-    }
-
-    fn send_feedback(&mut self, feedback: &str) {
-        todo!()
-    }
+    driver: BoardDriver,
+    selected: Option<Square>,
 }
 
 impl WindowBoardDisplay {
-    pub fn new() {
-        application()
-            .with_quit_mode(QuitMode::LastWindowClosed)
-            .run(|cx: &mut App| {
-                let bounds = Bounds::centered(None, size(px(500.0), px(500.0)), cx);
-                cx.open_window(
-                    WindowOptions {
-                        window_bounds: Some(WindowBounds::Windowed(bounds)),
-                        ..Default::default()
-                    },
-                    |_, cx| {
-                        cx.new(|_| HelloWorld {
-                            text: "World".into(),
-                        })
-                    },
-                )
-                .detach_and_log_err(cx);
-                cx.activate(true);
-            });
+    pub fn new() -> eframe::Result {
+        eframe::run_native(
+            "chengine2",
+            eframe::NativeOptions {
+                viewport: egui::ViewportBuilder::default().with_inner_size([700.0, 540.0]),
+                ..Default::default()
+            },
+            Box::new(|cc| {
+                egui_extras::install_image_loaders(&cc.egui_ctx);
+                Ok(Box::new(WindowBoardDisplay {
+                    driver: BoardDriver::new(),
+                    selected: None,
+                }))
+            }),
+        )
     }
+}
+
+impl eframe::App for WindowBoardDisplay {
+    fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
+        egui::CentralPanel::default().show(ui, |ui| {
+            let available = ui.available_size();
+            let board_size = available.x.min(available.y).max(160.0);
+            let square_size = board_size / 8.0;
+            let computer_result = self.driver.computer_driver.best();
+
+            ui.horizontal_top(|ui| {
+                ui.vertical(|ui| {
+                    let (board_rect, _) = ui.allocate_exact_size(
+                        egui::vec2(board_size, board_size),
+                        egui::Sense::hover(),
+                    );
+                    let painter = ui.painter_at(board_rect);
+
+                    let light = egui::Color32::from_rgb(238, 214, 179);
+                    let dark = egui::Color32::from_rgb(181, 136, 99);
+                    let highlight = egui::Color32::from_rgba_unmultiplied(120, 200, 90, 140);
+                    let computer_highlight = egui::Color32::from_rgba_unmultiplied(200, 120, 200, 140);
+
+                    for y in 0..8 {
+                        for x in 0..8 {
+                            let square: Square = (x, 7-y).into();
+                            let min = board_rect.min
+                                + egui::vec2(x as f32 * square_size, y as f32 * square_size);
+                            let sq_rect = egui::Rect::from_min_size(
+                                min,
+                                egui::vec2(square_size, square_size),
+                            );
+
+                            let base_color = if (x + y) % 2 == 0 { light } else { dark };
+                            painter.rect_filled(sq_rect, 0.0, base_color);
+
+                            if computer_result.is_some_and(|result| result.move_.from == square || result.move_.to == square) {
+                                painter.rect_filled(sq_rect, 0.0, computer_highlight);
+                            }
+                            if self.selected == Some(square) {
+                                painter.rect_filled(sq_rect, 0.0, highlight);
+                            }
+
+                            if let Some(piece) = self.driver.board.piece_at(square) {
+                                let padding = square_size * 0.2;
+                                let img_rect = sq_rect.shrink(padding);
+                                egui::Image::new(piece_image(&piece))
+                                    .maintain_aspect_ratio(true)
+                                    .shrink_to_fit()
+                                    .paint_at(ui, img_rect);
+                            }
+
+                            let response = ui.interact(
+                                sq_rect,
+                                ui.scope_id().with(("sq", y, x)),
+                                egui::Sense::click(),
+                            );
+
+                            if response.clicked() {
+                                if let Some(from) = self.selected {
+                                    self.driver
+                                        .process(BoardDriverCommand::Move(Move::new(from, square)));
+                                    self.selected = None;
+                                } else if self.driver.board.is_color(square, self.driver.color) {
+                                    self.selected = Some(square);
+                                }
+                            }
+                        }
+                    }
+                });
+
+                ui.allocate_ui_with_layout(
+                    egui::vec2(160.0, board_size),
+                    egui::Layout::top_down(egui::Align::LEFT),
+                    |ui| {
+                        ui.heading("chengine2");
+                        ui.horizontal_wrapped(|ui| {
+                            if ui.button("New Game").clicked() {
+                                self.selected = None;
+                                self.driver.process(BoardDriverCommand::Reset);
+                            }
+                            if ui.button("Undo").clicked() {
+                                self.selected = None;
+                                self.driver.process(BoardDriverCommand::Undo);
+                            }
+                            if ui.button("CPU").clicked() {
+                                if let Some(result) = self.driver.computer_driver.best() {
+                                    self.driver.process(BoardDriverCommand::Move(result.move_));
+                                }
+                            }
+                        });
+                        ui.label(
+                            computer_result.map_or("(cpu: ???)".into(), |result| format!("eval: {} (depth {})", result.eval as f32 / 100.0, result.depth)),
+                        )
+                    },
+                );
+            });
+        });
+    }
+}
+
+macro_rules! include_images {
+    ($str:expr, [$($path:literal),* $(,)?]) => {
+        match $str {
+            $( $path => egui::include_image!($path), )*
+            _ => "".into()
+        }
+    }
+}
+
+pub fn piece_image(p: &Piece) -> egui::ImageSource<'static> {
+    include_images!(
+        format!(
+            "../../../assets/{}{}.png",
+            match p.color {
+                Color::White => 'w',
+                Color::Black => 'b',
+            },
+            p.id
+        )
+        .as_str(),
+        [
+            "../../../assets/bb.png",
+            "../../../assets/bk.png",
+            "../../../assets/bn.png",
+            "../../../assets/bp.png",
+            "../../../assets/bq.png",
+            "../../../assets/br.png",
+            "../../../assets/wb.png",
+            "../../../assets/wk.png",
+            "../../../assets/wn.png",
+            "../../../assets/wp.png",
+            "../../../assets/wq.png",
+            "../../../assets/wr.png",
+        ]
+    )
 }

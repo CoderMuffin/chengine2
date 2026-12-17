@@ -4,7 +4,7 @@ pub struct ExecutedMove {
     pub from: Square,
     pub to: Square,
     pub promoted: bool,
-    pub points: i32,
+    pub delta_points: i32,
     pub taken: Option<Piece>,
     pub castle: CastleMoveInfo,
 }
@@ -191,7 +191,7 @@ impl Board {
         let mut castle_data = CastleMoveInfo::None;
 
         //get value
-        let (taken, mut points) = match self.pieces[to.i()] {
+        let (taken, mut delta_points) = match self.pieces[to.i()] {
             Some(taken) => {
                 self.piece_count -= 1;
                 (Some(taken), taken.points)
@@ -199,7 +199,7 @@ impl Board {
             None => (None, 0),
         };
 
-        let mut moved = self.pieces[from.i()].expect("no piece to move!");
+        let moved = self.pieces[from.i()].expect("no piece to move!");
 
         let mut promoted = false;
         if moved.id == 'p' {
@@ -211,7 +211,7 @@ impl Board {
             {
                 let piece = Piece::new(promotion, moved.color);
                 self.pieces[to.i()] = Some(piece);
-                points += piece.points;
+                delta_points += piece.points;
                 promoted = true;
             }
         }
@@ -234,32 +234,17 @@ impl Board {
                     self.pieces[Square::index(5, ty)] = self.pieces[Square::index(7, ty)];
                     self.pieces[Square::index(7, ty)] = None;
                     castle_data = CastleMoveInfo::Kingside;
-                    points += 3;
+                    delta_points += 3;
                 }
                 -2 => {
                     //queenside
                     self.pieces[Square::index(3, ty)] = self.pieces[Square::index(0, ty)];
                     self.pieces[Square::index(0, ty)] = None;
                     castle_data = CastleMoveInfo::Queenside;
-                    points += 2;
+                    delta_points += 2;
                 }
                 _ => {}
             }
-        } else if moved.id == 'p' {
-            let incr = (fy as i32 - ty as i32).abs();
-            moved.points += incr;
-            points += incr;
-        } else if moved.id == 'n' {
-            let mut incr = 3;
-            if ty == 0 || ty == 7 {
-                incr -= 3;
-            }
-            if tx == 0 || tx == 7 {
-                incr -= 3;
-            }
-            //println!("incr {} old {}", incr, (moved.points - Piece::VALUE_KNIGHT));
-            points += incr - (moved.points - Piece::VALUE_KNIGHT);
-            moved.points = Piece::VALUE_KNIGHT + incr;
         } else if moved.id == 'r' {
             if tx == 0 || tx == 7 {
                 match moved.color {
@@ -285,12 +270,13 @@ impl Board {
         self.pieces[to.i()] = Some(moved);
         self.pieces[from.i()] = None;
 
-        self.curr_points += moved.color.sign(points);
+        delta_points = moved.color.sign(delta_points);
+        self.curr_points += delta_points;
 
         ExecutedMove {
             from,
             to,
-            points,
+            delta_points,
             taken,
             promoted,
             castle: castle_data,
@@ -302,14 +288,13 @@ impl Board {
         &ExecutedMove {
             from,
             to,
-            points,
+            delta_points,
             taken,
             promoted,
             castle,
         }: &ExecutedMove,
     ) {
-        let (fx, fy) = from.xy();
-        let (_tx, ty) = to.xy();
+        let (_fx, fy) = from.xy();
         let moved = self.pieces[to.i()].as_mut().expect("no piece to move!");
 
         if taken.is_some() {
@@ -321,29 +306,15 @@ impl Board {
                 Color::White => self.king_white = from,
                 Color::Black => self.king_black = from,
             }
-        } else if moved.id == 'n' {
-            let mut incr = 3;
-            if fy == 0 || fy == 7 {
-                incr -= 3;
-            }
-            if fx == 0 || fx == 7 {
-                incr -= 3;
-            }
-            //println!("incr {} old {}", incr, (moved.points - Piece::VALUE_KNIGHT));
-            //points += incr - (moved.points - Piece::VALUE_KNIGHT);
-            moved.points = Piece::VALUE_KNIGHT + incr;
-        } else if moved.id == 'p' {
-            moved.points -= (fy as i32 - ty as i32).abs()
         }
 
         if promoted {
-            self.pieces[from.i()] = Some(Piece::new('p', moved.color))
+            self.pieces[from.i()] = Some(Piece::new('p', moved.color));
         } else {
             self.pieces[from.i()] = Some(*moved);
         }
         self.pieces[to.i()] = taken;
 
-        // no need to influence points here - they are stored in points var
         match castle {
             CastleMoveInfo::Kingside => {
                 self.pieces[Square::index(7, fy)] = self.pieces[Square::index(5, fy)];
@@ -355,7 +326,8 @@ impl Board {
             }
             CastleMoveInfo::None => {}
         }
-        self.curr_points -= points;
+
+        self.curr_points -= delta_points;
     }
 
     pub fn get_pieces(&self, color: Color) -> Vec<(Square, Piece)> {

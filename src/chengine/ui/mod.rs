@@ -1,93 +1,142 @@
 pub mod console;
 pub mod window;
 
+use std::sync::{Arc, Mutex, atomic::AtomicU32};
+
+use crate::chengine::computer::Computer;
+
 use super::game::*;
 
-pub struct BoardDisplayInfo {
-    pub turn: Color,
-    pub last_move: Option<Move>,
+#[derive(Copy, Clone)]
+pub struct ComputerResult {
+    depth: u8,
+    eval: i32,
+    move_: Move,
+}
+
+pub struct ComputerDriver {
+    enabled: bool,
+    best: Arc<Mutex<Option<(u32, ComputerResult)>>>,
+    pub time: AtomicU32,
+    pub thread: Option<std::thread::JoinHandle<()>>,
+}
+
+impl ComputerDriver {
+    pub fn new() -> Self {
+        Self {
+            enabled: true,
+            time: AtomicU32::new(0),
+            best: Arc::new(Mutex::new(None)),
+            thread: None,
+        }
+    }
+
+    pub fn set_enabled(&mut self, enabled: bool) {
+        self.enabled = enabled;
+    }
+
+    pub fn set_board(&mut self, board: &Board, color: Color) {
+        if !self.enabled {
+            return;
+        }
+
+        let board = board.clone();
+        let best = self.best.clone();
+        let now = 1 + self.time.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+        self.thread = Some(std::thread::spawn(move || {
+            for depth in 0..=4 {
+                if let Some((eval, move_)) = Computer::get_move(&board, color, depth) {
+                    *best.lock().unwrap() = Some((now, ComputerResult { depth, eval, move_ }));
+                }
+            }
+        }))
+    }
+
+    pub fn best(&mut self) -> Option<ComputerResult> {
+        self.best.lock().unwrap().and_then(|(time, result)| {
+            if time == self.time.load(std::sync::atomic::Ordering::SeqCst) {
+                Some(result)
+            } else {
+                None
+            }
+        })
+    }
 }
 
 pub enum BoardDriverCommand {
     Move(Move),
+    ComputerEnable(bool),
     Undo,
-    Quit,
+    Reset,
 }
 
-pub trait BoardDisplay {
-    fn get_command(&mut self, board: &Board, color: Color) -> BoardDriverCommand;
-    fn set_board(&mut self, board: &Board, info: BoardDisplayInfo);
-    fn send_feedback(&mut self, feedback: &str);
+pub enum BoardDriverResponse {
+    Ok,
+    BadMove,
+    Checkmate,
 }
 
-pub struct BoardDriver<'a> {
+pub struct BoardDriver {
     pub board: Board,
     pub color: Color,
-    pub display: &'a mut dyn BoardDisplay,
-    pub history: Vec<ExecutedMove>
+    pub history: Vec<ExecutedMove>,
+    pub last_change: Option<(Square, Square)>,
+    pub computer_driver: ComputerDriver,
 }
 
-impl<'a> BoardDriver<'a> {
-    pub fn new(display: &'a mut dyn BoardDisplay) -> Self {
+impl BoardDriver {
+    pub fn new() -> Self {
         Self {
             board: Board::new(),
             color: Color::White,
             history: Vec::new(),
-            display,
+            last_change: None,
+            computer_driver: ComputerDriver::new(),
         }
     }
 
-    pub fn play(&mut self) {
-        let mut highlight_move = None;
+    pub fn process(&mut self, command: BoardDriverCommand) -> BoardDriverResponse {
+        self.last_change = None;
 
-        loop {
-            self.display.set_board(
-                &self.board,
-                BoardDisplayInfo {
-                    turn: self.color,
-                    last_move: highlight_move,
-                },
-            );
+        match command {
+            BoardDriverCommand::Move(m) => {
+                let valid_move = self.board.piece_at(m.from).is_some_and(|p| {
+                    let mut moves = Vec::new();
+                    p.get_moves(&self.board, m.from, &mut moves);
+                    self.board.filter_checks(&mut moves, self.color);
+                    println!("{moves:?}");
+                    moves.iter().any(|piece_move| piece_move.to == m.to)
+                });
 
-            if self.board.is_in_checkmate(self.color) {
-                self.display.send_feedback("Checkmate!");
-                break;
+                if !self.board.is_color(m.from, self.color) || !valid_move {
+                    return BoardDriverResponse::BadMove;
+                }
+
+                let em = self.board.do_move(m);
+                self.last_change = Some((em.from, em.to));
+                self.color = !self.color;
+                self.history.push(em);
             }
 
-            highlight_move = None;
+            BoardDriverCommand::Reset => *self = Self::new(),
 
-            match self.display.get_command(&self.board, self.color) {
-                BoardDriverCommand::Move(m) => {
-                    let valid_move = self.board.piece_at(m.from).is_some_and(|p| {
-                        let mut moves = Vec::new();
-                        p.get_moves(&self.board, m.from, &mut moves);
-                        self.board.filter_checks(&mut moves, self.color);
-                        println!("{moves:?}");
-                        moves.iter().any(|piece_move| piece_move.to == m.to)
-                    });
+            BoardDriverCommand::ComputerEnable(enable) => self.computer_driver.set_enabled(enable),
 
-                    if valid_move {
-                        let em = self.board.do_move(m);
-                        highlight_move = Some(Move::new(em.from, em.to));
-                        self.color = !self.color;
-                        self.history.push(em);
-                    } else {
-                        self.display.send_feedback("Invalid move");
-                    }
-                },
-
-                BoardDriverCommand::Undo => {
-                    if let Some(em) = self.history.pop() {
-                        self.board.undo_move(&em);
-                        highlight_move = Some(Move::new(em.to, em.from));
-                        self.color = !self.color;
-                    } else {
-                        self.display.send_feedback("No more moves to undo");
-                    }
-                },
-
-                BoardDriverCommand::Quit => break
+            BoardDriverCommand::Undo => {
+                if let Some(em) = self.history.pop() {
+                    self.board.undo_move(&em);
+                    self.last_change = Some((em.to, em.from));
+                    self.color = !self.color;
+                }
             }
         }
+
+        self.computer_driver.set_board(&self.board, self.color);
+
+        if self.board.is_in_checkmate(self.color) {
+            return BoardDriverResponse::Checkmate;
+        }
+
+        BoardDriverResponse::Ok
     }
 }

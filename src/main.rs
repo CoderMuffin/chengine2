@@ -1,12 +1,8 @@
 mod chengine;
 
 use chengine::ui::*;
-use chengine::ui::console::*;
+use chengine::ui::window::*;
 
-fn main() -> std::io::Result<()> {
-    let mut display = WindowBoardDisplay::new();
-    loop {
-        let mut driver = BoardDriver::new(&mut display);
-        driver.play();
-    }
+fn main() -> eframe::Result {
+    WindowBoardDisplay::new()
 }

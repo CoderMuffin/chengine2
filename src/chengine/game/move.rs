@@ -12,7 +12,7 @@ impl Move {
         Self {
             from,
             to,
-            promotion: ' ',
+            promotion: 'q',
         }
     }
 
@@ -37,7 +37,7 @@ impl Move {
             promotion: if uci.len() == 5 && let Some(target) = uci[4..5].chars().next() {
                 target
             } else {
-                ' '
+                'q'
             },
         })
     }

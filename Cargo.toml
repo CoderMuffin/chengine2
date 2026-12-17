@@ -6,8 +6,9 @@ edition = "2024"
 
 [dependencies]
 dashmap = "6.2.1"
-gpui = "0.3.0"
-gpui_platform = { version = "0.3.0", features = ["font-kit", "wayland", "x11"] }
+eframe = "0.38.1"
+egui = "0.38.1"
+egui_extras = { version = "0.38.1", features = ["image"] }
 lazy_static = "1.4.0"
 reqwest = { version = "0.11.14", features = ["blocking"] }
 serde = { version = "1.0.152", features = ["derive"] }
