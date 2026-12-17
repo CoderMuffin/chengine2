@@ -1,3 +1,5 @@
+use std::time::Duration;
+
 use super::*;
 
 use eframe::egui;
@@ -120,6 +122,8 @@ impl eframe::App for WindowBoardDisplay {
                         )
                     },
                 );
+
+                ui.request_repaint_after(Duration::from_millis(250));
             });
         });
     }

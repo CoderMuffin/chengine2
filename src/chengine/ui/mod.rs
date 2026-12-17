@@ -17,15 +17,15 @@ pub struct ComputerResult {
 pub struct ComputerDriver {
     enabled: bool,
     best: Arc<Mutex<Option<(u32, ComputerResult)>>>,
-    pub time: AtomicU32,
-    pub thread: Option<std::thread::JoinHandle<()>>,
+    time: Arc<AtomicU32>,
+    thread: Option<std::thread::JoinHandle<()>>,
 }
 
 impl ComputerDriver {
     pub fn new() -> Self {
         Self {
             enabled: true,
-            time: AtomicU32::new(0),
+            time: Arc::new(AtomicU32::new(0)),
             best: Arc::new(Mutex::new(None)),
             thread: None,
         }
@@ -33,6 +33,7 @@ impl ComputerDriver {
 
     pub fn set_enabled(&mut self, enabled: bool) {
         self.enabled = enabled;
+        self.time.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
     }
 
     pub fn set_board(&mut self, board: &Board, color: Color) {
@@ -42,11 +43,20 @@ impl ComputerDriver {
 
         let board = board.clone();
         let best = self.best.clone();
+        let time = self.time.clone();
         let now = 1 + self.time.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+        *self.best.lock().unwrap() = None;
         self.thread = Some(std::thread::spawn(move || {
             for depth in 0..=4 {
                 if let Some((eval, move_)) = Computer::get_move(&board, color, depth) {
-                    *best.lock().unwrap() = Some((now, ComputerResult { depth, eval, move_ }));
+                    if time.load(std::sync::atomic::Ordering::SeqCst) == now {
+                        *best.lock().unwrap() = Some((now, ComputerResult { depth, eval, move_ }));
+                    } else {
+                        break;
+                    }
+                } else {
+                    println!("computer failure!");
+                    break;
                 }
             }
         }))
@@ -86,12 +96,16 @@ pub struct BoardDriver {
 
 impl BoardDriver {
     pub fn new() -> Self {
+        let board = Board::new();
+        let mut computer_driver = ComputerDriver::new();
+        computer_driver.set_board(&board, Color::White);
+
         Self {
-            board: Board::new(),
+            board,
             color: Color::White,
             history: Vec::new(),
             last_change: None,
-            computer_driver: ComputerDriver::new(),
+            computer_driver,
         }
     }
 
