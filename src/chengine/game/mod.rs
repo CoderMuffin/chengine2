@@ -28,6 +28,20 @@ impl Color {
             Color::Black => -points,
         }
     }
+
+    pub fn case(&self, c: char) -> char {
+        match self {
+            Color::White => c.to_ascii_uppercase(),
+            Color::Black => c.to_ascii_lowercase(),
+        }
+    }
+
+    pub fn char(&self) -> char {
+        match self {
+            Color::White => 'w',
+            Color::Black => 'b'
+        }
+    }
 }
 
 pub use {board::*, piece::*, r#move::*, square::*};

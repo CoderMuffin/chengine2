@@ -83,7 +83,7 @@ pub enum BoardDriverCommand {
 pub enum BoardDriverResponse {
     Ok,
     BadMove,
-    Checkmate,
+    GameOver(GameResult),
 }
 
 pub struct BoardDriver {
@@ -147,8 +147,8 @@ impl BoardDriver {
 
         self.computer_driver.set_board(&self.board, self.color);
 
-        if self.board.is_in_checkmate(self.color) {
-            return BoardDriverResponse::Checkmate;
+        if let Some(result) = self.board.is_game_over(self.color) {
+            return BoardDriverResponse::GameOver(result);
         }
 
         BoardDriverResponse::Ok

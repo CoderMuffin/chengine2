@@ -112,7 +112,7 @@ impl ConsoleBoardDisplay {
             match response {
                 BoardDriverResponse::Ok => self.draw(),
                 BoardDriverResponse::BadMove => println!("bad move"),
-                BoardDriverResponse::Checkmate => {
+                BoardDriverResponse::GameOver(_result) => {
                     println!("game over");
                     break;
                 }

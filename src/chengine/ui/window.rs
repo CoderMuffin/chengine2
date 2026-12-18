@@ -47,11 +47,12 @@ impl eframe::App for WindowBoardDisplay {
                     let light = egui::Color32::from_rgb(238, 214, 179);
                     let dark = egui::Color32::from_rgb(181, 136, 99);
                     let highlight = egui::Color32::from_rgba_unmultiplied(120, 200, 90, 140);
-                    let computer_highlight = egui::Color32::from_rgba_unmultiplied(200, 120, 200, 140);
+                    let computer_highlight =
+                        egui::Color32::from_rgba_unmultiplied(200, 120, 200, 140);
 
                     for y in 0..8 {
                         for x in 0..8 {
-                            let square: Square = (x, 7-y).into();
+                            let square: Square = (x, 7 - y).into();
                             let min = board_rect.min
                                 + egui::vec2(x as f32 * square_size, y as f32 * square_size);
                             let sq_rect = egui::Rect::from_min_size(
@@ -62,7 +63,9 @@ impl eframe::App for WindowBoardDisplay {
                             let base_color = if (x + y) % 2 == 0 { light } else { dark };
                             painter.rect_filled(sq_rect, 0.0, base_color);
 
-                            if computer_result.is_some_and(|result| result.move_.from == square || result.move_.to == square) {
+                            if computer_result.is_some_and(|result| {
+                                result.move_.from == square || result.move_.to == square
+                            }) {
                                 painter.rect_filled(sq_rect, 0.0, computer_highlight);
                             }
                             if self.selected == Some(square) {
@@ -117,9 +120,13 @@ impl eframe::App for WindowBoardDisplay {
                                 }
                             }
                         });
-                        ui.label(
-                            computer_result.map_or("(cpu: ???)".into(), |result| format!("eval: {} (depth {})", result.eval as f32 / 100.0, result.depth)),
-                        )
+                        ui.label(computer_result.map_or("(cpu: ???)".into(), |result| {
+                            format!(
+                                "eval: {} (depth {})",
+                                result.eval as f32 / 100.0,
+                                result.depth
+                            )
+                        }))
                     },
                 );
 
@@ -140,15 +147,7 @@ macro_rules! include_images {
 
 pub fn piece_image(p: &Piece) -> egui::ImageSource<'static> {
     include_images!(
-        format!(
-            "../../../assets/{}{}.png",
-            match p.color {
-                Color::White => 'w',
-                Color::Black => 'b',
-            },
-            p.id
-        )
-        .as_str(),
+        format!("../../../assets/{}{}.png", p.color.char(), p.id).as_str(),
         [
             "../../../assets/bb.png",
             "../../../assets/bk.png",
