@@ -44,7 +44,7 @@ impl Computer {
         mut alpha: i32,
         beta: i32,
         depth: u8,
-    ) -> Option<(i32, Move)> {
+    ) -> (i32, Option<Move>) {
         let mut best = (-CHECKMATE, None);
         let mut moves = board.get_moves(curr_color);
         moves.sort_by(|a, b| Self::move_sort(board, a, b));
@@ -53,9 +53,9 @@ impl Computer {
             let em = board.do_move(m);
 
             let score = if depth > 0 {
-                Self::negamax(board, !curr_color, -beta, -alpha, depth - 1)
-                    .map_or(-CHECKMATE, |(s, _m)| -s)
+                -Self::negamax(board, !curr_color, -beta, -alpha, depth - 1).0
             } else {
+                //-board.eval(!curr_color)
                 -Self::quiescence(board, !curr_color, -beta, -alpha)
             };
             if score > best.0 {
@@ -72,7 +72,7 @@ impl Computer {
             }
         }
 
-        return best.1.map(|m| (best.0, m));
+        return best;
     }
 
     pub fn get_move(board: &Board, color: Color, depth: u8) -> Option<(i32, Move)> {
@@ -84,6 +84,10 @@ impl Computer {
         //     return Some((CHECKMATE, opening_move));
         // }
 
-        Self::negamax(&mut board.clone(), color, -CHECKMATE, CHECKMATE, depth)
+        if let (eval, Some(m)) = Self::negamax(&mut board.clone(), color, -CHECKMATE, CHECKMATE, depth) {
+            Some((eval, m))
+        } else {
+            None
+        }
     }
 }

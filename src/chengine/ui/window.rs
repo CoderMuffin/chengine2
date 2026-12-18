@@ -3,6 +3,7 @@ use std::time::Duration;
 use super::*;
 
 use eframe::egui;
+use egui::CornerRadius;
 
 pub struct WindowBoardDisplay {
     driver: BoardDriver,
@@ -14,7 +15,7 @@ impl WindowBoardDisplay {
         eframe::run_native(
             "chengine2",
             eframe::NativeOptions {
-                viewport: egui::ViewportBuilder::default().with_inner_size([700.0, 540.0]),
+                viewport: egui::ViewportBuilder::default().with_inner_size([720.0, 540.0]),
                 ..Default::default()
             },
             Box::new(|cc| {
@@ -104,6 +105,10 @@ impl eframe::App for WindowBoardDisplay {
                     egui::vec2(160.0, board_size),
                     egui::Layout::top_down(egui::Align::LEFT),
                     |ui| {
+                        let black = egui::Color32::from_rgb(50, 50, 50);
+                        let white = egui::Color32::from_rgb(210, 210, 210);
+                        let gray = egui::Color32::from_rgb(127, 127, 127);
+
                         ui.heading("chengine2");
                         ui.horizontal_wrapped(|ui| {
                             if ui.button("New Game").clicked() {
@@ -120,13 +125,38 @@ impl eframe::App for WindowBoardDisplay {
                                 }
                             }
                         });
+
+                        let eval = self.driver.color.sign(computer_result.map_or(0, |r| r.eval)) as f32 / 100.0;
                         ui.label(computer_result.map_or("(cpu: ???)".into(), |result| {
                             format!(
                                 "eval: {} (depth {})",
-                                result.eval as f32 / 100.0,
+                                eval,
                                 result.depth
                             )
-                        }))
+                        }));
+
+                        let (rect, _response) = ui.allocate_exact_size(
+                            egui::vec2(ui.available_width().max(1.0), 16.0),
+                            egui::Sense::hover(),
+                        );
+
+                        let painter = ui.painter();
+                        let share = 1.0
+                            / (1.0 + (-0.5 * eval).exp());
+
+                        painter.rect_filled(rect, 4, black);
+                        let split_x = egui::lerp(rect.left()..=rect.right(), share);
+                        let white_rect =
+                            egui::Rect::from_min_max(rect.min, egui::pos2(split_x, rect.max.y));
+                        painter.rect_filled(white_rect, CornerRadius { nw: 4, ne: 0, se: 0, sw: 4 }, white);
+
+                        painter.text(
+                            rect.center(),
+                            egui::Align2::CENTER_CENTER,
+                            eval,
+                            egui::FontId::proportional(12.0),
+                            gray,
+                        );
                     },
                 );
 

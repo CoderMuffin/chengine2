@@ -71,24 +71,6 @@ impl Board {
         Self::from_fen("rnbqkbnr/pppppppp/8/8/8/8/PPPPPPPP/RNBQKBNR_w_KQkq_-_0_1").unwrap()
     }
 
-    pub fn from(pieces: [Option<Piece>; 64], king_white: Square, king_black: Square) -> Board {
-        Board {
-            curr_points: 0,
-            pieces: pieces,
-            king_white: king_white,
-            king_black: king_black,
-            castle_white: CastleState::neither(),
-            castle_black: CastleState::neither(),
-            piece_count: pieces.into_iter().fold(0, |a, b| {
-                a + match b {
-                    Some(_) => 1,
-                    None => 0,
-                }
-            }),
-            en_passant_target: None,
-        }
-    }
-
     pub fn from_fen(fen: &str) -> Result<Self, &'static str> {
         let mut pieces = [None; 64];
         let mut piece_count = 0;
