@@ -94,7 +94,7 @@ impl eframe::App for WindowBoardDisplay {
                                     self.driver
                                         .process(BoardDriverCommand::Move(Move::new(from, square)));
                                     self.selected = None;
-                                } else if self.driver.board.is_color(square, self.driver.color) {
+                                } else if self.driver.board.is_color(square, self.driver.board.to_move) {
                                     self.selected = Some(square);
                                 }
                             }
@@ -127,7 +127,7 @@ impl eframe::App for WindowBoardDisplay {
                             }
                         });
 
-                        let eval = self.driver.color.sign(computer_result.map_or(0, |r| r.eval)) as f32 / 100.0;
+                        let eval = self.driver.board.to_move.sign(computer_result.map_or(0, |r| r.eval)) as f32 / 100.0;
                         ui.label(computer_result.map_or("(cpu: ???)".into(), |result| {
                             format!(
                                 "eval: {} (depth {})",

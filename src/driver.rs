@@ -39,18 +39,18 @@ impl ComputerDriver {
         self.inner.time.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
     }
 
-    pub fn set_board(&mut self, board: &Board, color: Color) {
+    pub fn set_board(&mut self, board: &Board) {
         if !self.enabled {
             return;
         }
 
-        let board = board.clone();
+        let mut board = board.clone();
         let inner = self.inner.clone();
         let now = 1 + self.inner.time.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
         *inner.best.lock().unwrap() = None;
         self.thread = Some(std::thread::spawn(move || {
             for depth in 2..=4 {
-                if let Some((eval, move_)) = inner.computer.lock().unwrap().get_move(&board, color, depth) {
+                if let Some((eval, move_)) = inner.computer.lock().unwrap().get_move(&mut board, depth) {
                     if inner.time.load(std::sync::atomic::Ordering::SeqCst) == now {
                         *inner.best.lock().unwrap() = Some((now, ComputerResult { depth, eval, move_ }));
                     } else {
@@ -90,7 +90,6 @@ pub enum BoardDriverResponse {
 
 pub struct BoardDriver {
     pub board: Board,
-    pub color: Color,
     pub history: Vec<ExecutedMove>,
     pub last_change: Option<(Square, Square)>,
     pub computer_driver: ComputerDriver,
@@ -100,11 +99,10 @@ impl BoardDriver {
     pub fn new() -> Self {
         let board = Board::new();
         let mut computer_driver = ComputerDriver::new();
-        computer_driver.set_board(&board, Color::White);
+        computer_driver.set_board(&board);
 
         Self {
             board,
-            color: Color::White,
             history: Vec::new(),
             last_change: None,
             computer_driver,
@@ -116,21 +114,12 @@ impl BoardDriver {
 
         match command {
             BoardDriverCommand::Move(m) => {
-                let valid_move = self.board.piece_at(m.from).is_some_and(|p| {
-                    let mut moves = Vec::new();
-                    p.get_pseudolegal_moves(&self.board, m.from, &mut moves);
-                    self.board.filter_checks(&mut moves, self.color);
-                    println!("{moves:?}");
-                    moves.iter().any(|piece_move| piece_move.to == m.to)
-                });
-
-                if !self.board.is_color(m.from, self.color) || !valid_move {
+                if !self.board.is_valid_move(m) {
                     return BoardDriverResponse::BadMove;
                 }
 
                 let em = self.board.do_move(m);
                 self.last_change = Some((em.from, em.to));
-                self.color = !self.color;
                 self.history.push(em);
             }
 
@@ -142,14 +131,13 @@ impl BoardDriver {
                 if let Some(em) = self.history.pop() {
                     self.board.undo_move(&em);
                     self.last_change = Some((em.to, em.from));
-                    self.color = !self.color;
                 }
             }
         }
 
-        self.computer_driver.set_board(&self.board, self.color);
+        self.computer_driver.set_board(&self.board);
 
-        if let Some(result) = self.board.is_game_over(self.color) {
+        if let Some(result) = self.board.is_game_over() {
             return BoardDriverResponse::GameOver(result);
         }
 

@@ -6,13 +6,7 @@ use super::game::*;
 pub mod endgame;
 
 pub struct Computer {
-    transpositions: RapidHashMap<ColoredBoard, (u8, (i32, Option<Move>))>,
-}
-
-#[derive(Eq, PartialEq, Clone, Hash)]
-struct ColoredBoard {
-    board: Board,
-    color: Color,
+    transpositions: RapidHashMap<Board, (u8, (i32, Option<Move>))>,
 }
 
 impl Computer {
@@ -22,13 +16,8 @@ impl Computer {
         }
     }
 
-    fn quiescence(
-        &mut self,
-        cb: &mut ColoredBoard,
-        mut alpha: i32,
-        beta: i32,
-    ) -> i32 {
-        let stand_pat = cb.board.eval(cb.color);
+    fn quiescence(&mut self, board: &mut Board, mut alpha: i32, beta: i32) -> i32 {
+        let stand_pat = board.eval();
         if stand_pat >= beta {
             return beta;
         }
@@ -36,17 +25,16 @@ impl Computer {
             alpha = stand_pat;
         }
 
-        let moves = cb.board.get_pseudolegal_moves(cb.color);
+        let moves = board.get_pseudolegal_moves();
 
-        cb.color = !cb.color;
         for m in moves {
-            if !cb.board.occupied(m.to) {
-                continue
+            if !board.occupied(m.to) {
+                continue;
             }
 
-            let em = cb.board.do_move(m);
-            let score = -self.quiescence(cb, -beta, -alpha);
-            cb.board.undo_move(&em);
+            let em = board.do_move(m);
+            let score = -self.quiescence(board, -beta, -alpha);
+            board.undo_move(&em);
 
             if score >= beta {
                 alpha = beta;
@@ -56,7 +44,6 @@ impl Computer {
                 alpha = score;
             }
         }
-        cb.color = !cb.color;
         return alpha;
     }
 
@@ -68,20 +55,15 @@ impl Computer {
             .unwrap()
     }
 
-    fn query_cache(&self, cb: &ColoredBoard, depth: u8) -> Option<(i32, Option<Move>)> {
+    fn query_cache(&self, board: &Board, depth: u8) -> Option<(i32, Option<Move>)> {
         self.transpositions
-            .get(cb)
+            .get(board)
             .and_then(|&(d, best)| (d >= depth).then_some(best))
     }
 
-    fn update_cache(
-        &mut self,
-        cb: &ColoredBoard,
-        depth: u8,
-        best: (i32, Option<Move>),
-    ) {
+    fn update_cache(&mut self, board: &Board, depth: u8, best: (i32, Option<Move>)) {
         self.transpositions
-            .entry(cb.clone())
+            .entry(board.clone())
             .and_modify(|e| {
                 if depth > e.0 {
                     *e = (depth, best);
@@ -92,33 +74,32 @@ impl Computer {
 
     fn negamax(
         &mut self,
-        cb: &mut ColoredBoard,
+        board: &mut Board,
         mut alpha: i32,
         beta: i32,
         depth: u8,
     ) -> (i32, Option<Move>) {
         let mut best = (-CHECKMATE, None);
-        if let Some(best) = self.query_cache(&cb, depth) {
+        if let Some(best) = self.query_cache(&board, depth) {
             return best;
         }
 
-        let mut moves = cb.board.get_pseudolegal_moves(cb.color);
-        moves.sort_by(|a, b| Self::move_sort(&cb.board, a, b));
+        let mut moves = board.get_pseudolegal_moves();
+        moves.sort_by(|a, b| Self::move_sort(&board, a, b));
 
-        cb.color = !cb.color;
         for m in moves {
-            let em = cb.board.do_move(m);
+            let em = board.do_move(m);
 
             let score = if depth > 0 {
-                -self.negamax(cb, -beta, -alpha, depth - 1).0
+                -self.negamax(board, -beta, -alpha, depth - 1).0
             } else {
-                -self.quiescence(cb, -beta, -alpha)
+                -self.quiescence(board, -beta, -alpha)
             };
             if score > best.0 {
                 best = (score, Some(m));
             }
 
-            cb.board.undo_move(&em);
+            board.undo_move(&em);
 
             if best.0 > alpha {
                 alpha = best.0;
@@ -127,31 +108,22 @@ impl Computer {
                 }
             }
         }
-        cb.color = !cb.color;
 
-        self.update_cache(&cb, depth, best);
+        self.update_cache(&board, depth, best);
 
         return best;
     }
 
-    pub fn get_move(&mut self, board: &Board, color: Color, depth: u8) -> Option<(i32, Move)> {
+    pub fn get_move(&mut self, board: &mut Board, depth: u8) -> Option<(i32, Move)> {
         if board.piece_count <= 5 {
-            return Some(endgame::probe_tablebase(board, color).expect("Communication error"));
+            return Some(endgame::probe_tablebase(board).expect("Communication error"));
         }
 
         // if let Some(opening_move) = opening::query_book(board) {
         //     return Some((CHECKMATE, opening_move));
         // }
 
-        if let (eval, Some(m)) = self.negamax(
-            &mut ColoredBoard {
-                board: board.clone(),
-                color,
-            },
-            -CHECKMATE,
-            CHECKMATE,
-            depth,
-        ) {
+        if let (eval, Some(m)) = self.negamax(board, -CHECKMATE, CHECKMATE, depth) {
             println!("cpu move cache size {}", self.transpositions.len());
             Some((eval, m))
         } else {

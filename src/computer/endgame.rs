@@ -19,8 +19,8 @@ lazy_static! {
 }
 
 // https://github.com/lichess-org/lila-tablebase
-pub fn probe_tablebase(board: &Board, color: Color) -> Result<(i32, Move), &str> {
-    let req = "http://tablebase.lichess.ovh/standard/mainline?fen=".to_string() + &board.fen(color);
+pub fn probe_tablebase(board: &Board) -> Result<(i32, Move), &str> {
+    let req = "http://tablebase.lichess.ovh/standard/mainline?fen=".to_string() + &board.fen();
     println!("{:?}", req);
 
     let res_text = match reqwest::blocking::get(req) {
@@ -32,7 +32,7 @@ pub fn probe_tablebase(board: &Board, color: Color) -> Result<(i32, Move), &str>
     };
     match serde_json::from_str::<EndgameResponse>(&res_text) {
         Ok(endgame_res) => {
-            let eval = color.sign(match endgame_res.winner.as_deref() {
+            let eval = board.to_move.sign(match endgame_res.winner.as_deref() {
                 Some("w") => CHECKMATE,
                 Some("b") => -CHECKMATE,
                 None => 0,

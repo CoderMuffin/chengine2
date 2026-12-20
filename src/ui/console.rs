@@ -28,7 +28,7 @@ impl ConsoleBoardDisplay {
 
         let mut forward_y: Vec<u8> = (0..8).collect();
         let mut forward_x: Vec<u8> = (0..8).collect();
-        match self.driver.color {
+        match self.driver.board.to_move {
             Color::White => forward_y.reverse(),
             Color::Black => forward_x.reverse(),
         }
@@ -58,10 +58,7 @@ impl ConsoleBoardDisplay {
                             Color::White => &piece_w,
                             Color::Black => &piece_b,
                         },
-                        match piece.color {
-                            Color::White => piece.id.to_ascii_uppercase(),
-                            Color::Black => piece.id,
-                        }
+                        piece.color.case(piece.id)
                     );
                 } else {
                     print!("{}   \x1b[0m", highlight_color);
@@ -71,7 +68,7 @@ impl ConsoleBoardDisplay {
         }
         print!(
             " {}\n",
-            match self.driver.color {
+            match self.driver.board.to_move {
                 Color::White => "a  b  c  d  e  f  g  h",
                 Color::Black => "h  g  f  e  d  c  b  a",
             }

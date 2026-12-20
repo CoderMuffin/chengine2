@@ -42,8 +42,12 @@ impl CastleState {
     pub fn fen(&self, color: Color) -> String {
         let mut result = String::new();
 
-        if self.kingside { result.push(color.case('k')); }
-        if self.queenside { result.push(color.case('q')); }
+        if self.kingside {
+            result.push(color.case('k'));
+        }
+        if self.queenside {
+            result.push(color.case('q'));
+        }
 
         result
     }
@@ -62,6 +66,7 @@ pub struct Board {
     castle_white: CastleState,
     castle_black: CastleState,
     en_passant_target: Option<Square>,
+    pub to_move: Color,
     // derivable cache
     curr_points: i32,
     king_white: Square,
@@ -92,7 +97,7 @@ impl Board {
 
         let [
             board,
-            _to_move,
+            to_move,
             castling,
             en_passant_target,
             _halfmove,
@@ -150,10 +155,15 @@ impl Board {
                 "-" => None,
                 t => Some(Square::new(t).ok_or("bad en passant square")?),
             },
+            to_move: match to_move {
+                "w" => Color::White,
+                "b" => Color::Black,
+                _ => return Err("bad to_move"),
+            },
         })
     }
 
-    pub fn fen(&self, who_to_move: Color) -> String {
+    pub fn fen(&self) -> String {
         let mut empty: u8 = 0;
         let mut fen: String = String::new();
         for y in (0..8).rev() {
@@ -163,10 +173,7 @@ impl Board {
                         fen += &empty.to_string();
                         empty = 0;
                     }
-                    fen.push(match piece.color {
-                        Color::White => piece.id.to_ascii_uppercase(),
-                        Color::Black => piece.id,
-                    });
+                    fen.push(piece.color.case(piece.id));
                 } else {
                     empty += 1;
                 }
@@ -180,7 +187,7 @@ impl Board {
             }
         }
         fen.push('_');
-        fen.push(who_to_move.char());
+        fen.push(self.to_move.char());
         fen.push('_');
         fen += &self.castle_white.fen(Color::White);
         fen += &self.castle_black.fen(Color::Black);
@@ -215,6 +222,17 @@ impl Board {
                 .is_some_and(|p| p.id == 'k' && p.color == color)
         );
         self.is_in_check(sq, color)
+    }
+
+    pub fn is_valid_move(&self, m: Move) -> bool {
+        return self.is_color(m.from, self.to_move)
+            && self.piece_at(m.from).is_some_and(|p| {
+                let mut moves = Vec::new();
+                p.get_pseudolegal_moves(&self, m.from, &mut moves);
+                self.clone().filter_checks(&mut moves, self.to_move);
+                println!("{moves:?}");
+                moves.iter().any(|piece_move| piece_move.to == m.to)
+            });
     }
 
     pub fn do_move(
@@ -311,6 +329,7 @@ impl Board {
 
         delta_points = moved.color.sign(delta_points);
         self.curr_points += delta_points;
+        self.to_move = !self.to_move;
 
         ExecutedMove {
             from,
@@ -367,6 +386,7 @@ impl Board {
         }
 
         self.curr_points -= delta_points;
+        self.to_move = !self.to_move;
     }
 
     pub fn get_pieces(&self, color: Color) -> Vec<(Square, Piece)> {
@@ -390,12 +410,12 @@ impl Board {
         });
     }
 
-    pub fn get_pseudolegal_moves(&mut self, color: Color) -> Vec<Move> {
+    pub fn get_pseudolegal_moves(&mut self) -> Vec<Move> {
         let mut moves = Vec::new();
-        for (pos, piece) in self.get_pieces(color) {
+        for (pos, piece) in self.get_pieces(self.to_move) {
             piece.get_pseudolegal_moves(self, pos, &mut moves);
         }
-        self.filter_checks(&mut moves, color);
+        self.filter_checks(&mut moves, self.to_move);
         moves
     }
 
@@ -474,28 +494,28 @@ impl Board {
         return false;
     }
 
-    pub fn is_game_over(&mut self, to_move: Color) -> Option<GameResult> {
+    pub fn is_game_over(&mut self) -> Option<GameResult> {
         // optimise me!
-        if self.get_pseudolegal_moves(to_move).len() == 0 {
-            Some(match self.king_in_check(to_move) {
+        if self.get_pseudolegal_moves().len() == 0 {
+            Some(match self.king_in_check(self.to_move) {
                 true => GameResult::Checkmate,
-                false => GameResult::Stalemate
+                false => GameResult::Stalemate,
             })
         } else {
             None
         }
     }
 
-    pub fn eval(&mut self, to_move: Color) -> i32 {
-        match self.is_game_over(to_move) {
+    pub fn eval(&mut self) -> i32 {
+        match self.is_game_over() {
             Some(GameResult::Checkmate) => return -CHECKMATE,
             Some(GameResult::Stalemate) => return 0,
-            None => to_move.sign(self.curr_points)
+            None => self.to_move.sign(self.curr_points),
         }
     }
 }
 
 pub enum GameResult {
     Checkmate,
-    Stalemate
+    Stalemate,
 }
