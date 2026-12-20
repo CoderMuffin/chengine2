@@ -147,9 +147,7 @@ impl Piece {
             }
 
             if !board.is_in_check(from, self.color) {
-                let castle_info = board.can_castle(self.color);
-
-                if castle_info.kingside {
+                if board.castle.get(CastleState::color(self.color) & CastleState::KING) {
                     let mut can_castle = true;
                     let dest = (from + (-2, 0)).unwrap();
                     for sq in [(from + (-1, 0)).unwrap(), dest] {
@@ -163,7 +161,7 @@ impl Piece {
                     }
                 }
 
-                if castle_info.queenside {
+                if board.castle.get(CastleState::color(self.color) & CastleState::QUEEN) {
                     let mut can_castle = true;
                     let dest = (from + (2, 0)).unwrap();
                     for sq in [(from + (1, 0)).unwrap(), dest] {

@@ -8,63 +8,92 @@ pub struct ExecutedMove {
     pub promoted: bool,
     pub delta_points: i32,
     pub taken: Option<Piece>,
-    pub castle: CastleMoveInfo,
+    pub castle: CastleState,
+    pub castle_direction: CastleDirection,
 }
 
-#[derive(Clone, Hash, PartialEq, Eq)]
-pub struct CastleState {
-    pub kingside: bool,
-    pub queenside: bool,
-}
+#[derive(Copy, Clone, Hash, PartialEq, Eq)]
+pub struct CastleState(u8);
 
 impl CastleState {
-    pub fn both() -> Self {
-        Self {
-            kingside: true,
-            queenside: true,
-        }
+    pub const NONE: u8 = 0b0000;
+    pub const WHITE_KING: u8 = 0b0001;
+    pub const WHITE_QUEEN: u8 = 0b0010;
+    pub const BLACK_KING: u8 = 0b0100;
+    pub const BLACK_QUEEN: u8 = 0b1000;
+    pub const KING: u8 = Self::WHITE_KING | Self::BLACK_KING;
+    pub const QUEEN: u8 = Self::WHITE_QUEEN | Self::BLACK_QUEEN;
+    pub const WHITE: u8 = Self::WHITE_KING | Self::WHITE_QUEEN;
+    pub const BLACK: u8 = Self::BLACK_KING | Self::BLACK_QUEEN;
+    pub const ALL: u8 = Self::WHITE | Self::BLACK;
+
+    pub const fn new(flag: u8) -> Self {
+        Self(flag)
     }
 
-    pub fn neither() -> Self {
-        Self {
-            kingside: false,
-            queenside: false,
-        }
+    pub const fn set(&mut self, flag: u8) {
+        self.0 |= flag;
     }
 
-    pub fn from_fen(fen_both: &str, color: Color) -> Self {
-        Self {
-            kingside: fen_both.contains(color.case('k')),
-            queenside: fen_both.contains(color.case('q')),
-        }
+    pub const fn clear(&mut self, flag: u8) {
+        self.0 &= !flag;
     }
 
-    pub fn fen(&self, color: Color) -> String {
+    pub const fn get(&self, flag: u8) -> bool {
+        self.0 & flag != 0
+    }
+
+    pub fn from_fen(fen: &str) -> Self {
+        Self::new(
+            (fen.contains('K') as u8 * Self::WHITE_KING)
+                | (fen.contains('Q') as u8 * Self::WHITE_QUEEN)
+                | (fen.contains('k') as u8 * Self::BLACK_KING)
+                | (fen.contains('q') as u8 * Self::BLACK_QUEEN),
+        )
+    }
+
+    pub fn fen(&self) -> String {
         let mut result = String::new();
 
-        if self.kingside {
-            result.push(color.case('k'));
+        if self.get(Self::WHITE_KING) {
+            result.push('K');
         }
-        if self.queenside {
-            result.push(color.case('q'));
+        if self.get(Self::WHITE_QUEEN) {
+            result.push('Q');
+        }
+        if self.get(Self::BLACK_KING) {
+            result.push('k');
+        }
+        if self.get(Self::BLACK_QUEEN) {
+            result.push('q');
         }
 
-        result
+        if result.is_empty() {
+            "-".into()
+        } else {
+            result
+        }
+    }
+
+    pub const fn color(color: Color) -> u8 {
+        match color {
+            Color::White => CastleState::WHITE,
+            Color::Black => CastleState::BLACK,
+        }
     }
 }
 
-#[derive(Debug, Clone, Copy)]
-pub enum CastleMoveInfo {
-    Queenside,
+#[derive(Copy, Clone)]
+pub enum CastleDirection {
     Kingside,
+    Queenside,
     None,
 }
 
 #[derive(Clone, PartialEq, Eq)]
 pub struct Board {
     pieces: [Option<Piece>; 64],
-    castle_white: CastleState,
-    castle_black: CastleState,
+    pub castle: CastleState,
     en_passant_target: Option<Square>,
     pub to_move: Color,
     // derivable cache
@@ -77,8 +106,7 @@ pub struct Board {
 impl Hash for Board {
     fn hash<H: Hasher>(&self, state: &mut H) {
         self.pieces.hash(state);
-        self.castle_white.hash(state);
-        self.castle_black.hash(state);
+        self.castle.hash(state);
         self.en_passant_target.hash(state);
     }
 }
@@ -130,12 +158,8 @@ impl Board {
 
                 if char.to_ascii_lowercase() == 'k' {
                     match char.is_uppercase() {
-                        true => {
-                            king_white = Some(square);
-                        }
-                        false => {
-                            king_black = Some(square);
-                        }
+                        true => king_white = Some(square),
+                        false => king_black = Some(square),
                     }
                 }
 
@@ -148,8 +172,7 @@ impl Board {
             pieces: pieces,
             king_white: king_white.expect("No white king on board!"),
             king_black: king_black.expect("No black king on board!"),
-            castle_white: CastleState::from_fen(castling, Color::White),
-            castle_black: CastleState::from_fen(castling, Color::Black),
+            castle: CastleState::from_fen(castling),
             piece_count: piece_count,
             en_passant_target: match en_passant_target {
                 "-" => None,
@@ -189,8 +212,7 @@ impl Board {
         fen.push('_');
         fen.push(self.to_move.char());
         fen.push('_');
-        fen += &self.castle_white.fen(Color::White);
-        fen += &self.castle_black.fen(Color::Black);
+        fen += &self.castle.fen();
         fen.push('_');
         fen += &self.en_passant_target.map_or("-".into(), |s| s.disp());
         fen += "_0_1";
@@ -245,7 +267,8 @@ impl Board {
     ) -> ExecutedMove {
         let (fx, fy) = from.xy();
         let (tx, ty) = to.xy();
-        let mut castle_data = CastleMoveInfo::None;
+        let old_castle = self.castle;
+        let mut castle_direction = CastleDirection::None;
 
         //get value
         let (taken, mut delta_points) = match self.pieces[to.i()] {
@@ -278,11 +301,11 @@ impl Board {
             match moved.color {
                 Color::White => {
                     self.king_white = to;
-                    self.castle_white = CastleState::neither();
+                    self.castle.clear(CastleState::WHITE);
                 }
                 Color::Black => {
                     self.king_black = to;
-                    self.castle_black = CastleState::neither();
+                    self.castle.clear(CastleState::BLACK);
                 }
             }
             match tx as i8 - fx as i8 {
@@ -290,36 +313,27 @@ impl Board {
                     //kingside
                     self.pieces[Square::index(5, ty)] = self.pieces[Square::index(7, ty)];
                     self.pieces[Square::index(7, ty)] = None;
-                    castle_data = CastleMoveInfo::Kingside;
+                    castle_direction = CastleDirection::Kingside;
                     delta_points += 3;
                 }
                 -2 => {
                     //queenside
                     self.pieces[Square::index(3, ty)] = self.pieces[Square::index(0, ty)];
                     self.pieces[Square::index(0, ty)] = None;
-                    castle_data = CastleMoveInfo::Queenside;
+                    castle_direction = CastleDirection::Queenside;
                     delta_points += 2;
                 }
                 _ => {}
             }
         } else if moved.id == 'r' {
             if fx == 0 || fx == 7 {
-                match moved.color {
-                    Color::White => {
-                        if tx == 0 {
-                            self.castle_white.queenside = false;
-                        } else {
-                            self.castle_white.kingside = false;
-                        }
-                    }
-                    Color::Black => {
-                        if tx == 0 {
-                            self.castle_black.queenside = false;
-                        } else {
-                            self.castle_black.kingside = false;
-                        }
-                    }
-                }
+                self.castle.clear(
+                    CastleState::color(moved.color)
+                        & match fx {
+                            0 => CastleState::QUEEN,
+                            7 | _ => CastleState::KING,
+                        },
+                )
             }
         }
 
@@ -337,7 +351,8 @@ impl Board {
             delta_points,
             taken,
             promoted,
-            castle: castle_data,
+            castle: old_castle,
+            castle_direction
         }
     }
 
@@ -350,6 +365,7 @@ impl Board {
             taken,
             promoted,
             castle,
+            castle_direction
         }: &ExecutedMove,
     ) {
         let (_fx, fy) = from.xy();
@@ -373,18 +389,19 @@ impl Board {
         }
         self.pieces[to.i()] = taken;
 
-        match castle {
-            CastleMoveInfo::Kingside => {
+        match castle_direction {
+            CastleDirection::Kingside => {
                 self.pieces[Square::index(7, fy)] = self.pieces[Square::index(5, fy)];
                 self.pieces[Square::index(5, fy)] = None;
             }
-            CastleMoveInfo::Queenside => {
+            CastleDirection::Queenside => {
                 self.pieces[Square::index(0, fy)] = self.pieces[Square::index(3, fy)];
                 self.pieces[Square::index(3, fy)] = None;
             }
-            CastleMoveInfo::None => {}
+            CastleDirection::None => {}
         }
 
+        self.castle = castle;
         self.curr_points -= delta_points;
         self.to_move = !self.to_move;
     }
@@ -417,13 +434,6 @@ impl Board {
         }
         self.filter_checks(&mut moves, self.to_move);
         moves
-    }
-
-    pub fn can_castle(&self, color: Color) -> &CastleState {
-        match color {
-            Color::White => &self.castle_white,
-            Color::Black => &self.castle_black,
-        }
     }
 
     pub fn is_in_check(&self, square: Square, color: Color) -> bool {

@@ -123,7 +123,9 @@ impl Computer {
         //     return Some((CHECKMATE, opening_move));
         // }
 
+        let old_board = board.clone();
         if let (eval, Some(m)) = self.negamax(board, -CHECKMATE, CHECKMATE, depth) {
+            debug_assert!(old_board == *board, "{} == {}", old_board.fen(), board.fen());
             println!("cpu move cache size {}", self.transpositions.len());
             Some((eval, m))
         } else {

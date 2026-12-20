@@ -125,6 +125,9 @@ impl eframe::App for WindowBoardDisplay {
                                     self.driver.process(BoardDriverCommand::Move(result.move_));
                                 }
                             }
+                            if ui.button("Copy FEN").clicked() {
+                                ui.ctx().copy_text(self.driver.board.fen());
+                            }
                         });
 
                         let eval = self.driver.board.to_move.sign(computer_result.map_or(0, |r| r.eval)) as f32 / 100.0;
