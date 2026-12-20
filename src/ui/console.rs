@@ -1,6 +1,7 @@
 use std::io::Write;
 
-use super::*;
+use crate::game::*;
+use crate::driver::*;
 
 fn truecolor(r: u8, g: u8, b: u8, bg: bool) -> String {
     return format!("\x1b[1;{}8;2;{r};{g};{b}m", if bg { 4 } else { 3 });

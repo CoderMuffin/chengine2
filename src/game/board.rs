@@ -1,3 +1,5 @@
+use std::hash::{Hash, Hasher};
+
 use super::*;
 
 pub struct ExecutedMove {
@@ -54,16 +56,26 @@ pub enum CastleMoveInfo {
     None,
 }
 
-#[derive(Clone, Hash, PartialEq, Eq)]
+#[derive(Clone, PartialEq, Eq)]
 pub struct Board {
     pieces: [Option<Piece>; 64],
+    castle_white: CastleState,
+    castle_black: CastleState,
+    en_passant_target: Option<Square>,
+    // derivable cache
     curr_points: i32,
     king_white: Square,
     king_black: Square,
     pub piece_count: u8,
-    castle_white: CastleState,
-    castle_black: CastleState,
-    en_passant_target: Option<Square>,
+}
+
+impl Hash for Board {
+    fn hash<H: Hasher>(&self, state: &mut H) {
+        self.pieces.hash(state);
+        self.castle_white.hash(state);
+        self.castle_black.hash(state);
+        self.en_passant_target.hash(state);
+    }
 }
 
 impl Board {
@@ -85,12 +97,12 @@ impl Board {
             en_passant_target,
             _halfmove,
             _fullmove,
-        ] = fen.split('_').collect::<Vec<_>>()[..]
+        ] = fen.split(&[' ', '_'][..]).collect::<Vec<_>>()[..]
         else {
-            return Err("bad _ format");
+            return Err("bad ' '/'_' format");
         };
 
-        for (index_y_inv, line) in board.split("/").enumerate() {
+        for (index_y_inv, line) in board.split('/').enumerate() {
             let mut index_x = 0;
             let index_y = 7 - index_y_inv as u8;
 
@@ -273,7 +285,7 @@ impl Board {
                 _ => {}
             }
         } else if moved.id == 'r' {
-            if tx == 0 || tx == 7 {
+            if fx == 0 || fx == 7 {
                 match moved.color {
                     Color::White => {
                         if tx == 0 {
@@ -284,9 +296,9 @@ impl Board {
                     }
                     Color::Black => {
                         if tx == 0 {
-                            self.castle_white.queenside = false;
+                            self.castle_black.queenside = false;
                         } else {
-                            self.castle_white.kingside = false;
+                            self.castle_black.kingside = false;
                         }
                     }
                 }
@@ -378,10 +390,10 @@ impl Board {
         });
     }
 
-    pub fn get_moves(&mut self, color: Color) -> Vec<Move> {
+    pub fn get_pseudolegal_moves(&mut self, color: Color) -> Vec<Move> {
         let mut moves = Vec::new();
         for (pos, piece) in self.get_pieces(color) {
-            piece.get_moves(self, pos, &mut moves);
+            piece.get_pseudolegal_moves(self, pos, &mut moves);
         }
         self.filter_checks(&mut moves, color);
         moves
@@ -464,7 +476,7 @@ impl Board {
 
     pub fn is_game_over(&mut self, to_move: Color) -> Option<GameResult> {
         // optimise me!
-        if self.get_moves(to_move).len() == 0 {
+        if self.get_pseudolegal_moves(to_move).len() == 0 {
             Some(match self.king_in_check(to_move) {
                 true => GameResult::Checkmate,
                 false => GameResult::Stalemate

@@ -1,4 +1,4 @@
-use crate::chengine::*;
+use crate::{computer::Computer, game::*};
 
 // #[test]
 // fn discovered_check() {
@@ -72,9 +72,4 @@ use crate::chengine::*;
 //         (Square { x: 2, y: 1 }, Square { x: 2, y: 0 }),
 //     );
 // }
-
-fn assert_move_made(board: &Board, color: Color, expected: (Square, Square)) {
-    let mut computer = Computer::new(color, &OPENING_BOOK);
-    computer.following_opening = false;
-    assert_eq!(computer.get_move(board, None, 6).1, expected);
-}
+//

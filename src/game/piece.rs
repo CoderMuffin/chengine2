@@ -31,7 +31,7 @@ impl Piece {
         }
     }
 
-    pub fn get_moves(&self, board: &Board, from: Square, moves: &mut Vec<Move>) {
+    pub fn get_pseudolegal_moves(&self, board: &Board, from: Square, moves: &mut Vec<Move>) {
         let pawn_dir = self.color.sign(1) as i8;
         if self.id == 'p' {
             if let Some(dest) = from + (0, pawn_dir) {

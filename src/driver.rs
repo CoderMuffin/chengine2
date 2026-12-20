@@ -1,39 +1,42 @@
-pub mod console;
-pub mod window;
-
-use std::sync::{Arc, Mutex, atomic::AtomicU32};
-
-use crate::chengine::computer::Computer;
-
 use super::game::*;
+use std::sync::{Arc, Mutex, atomic::AtomicU32};
+use super::computer::Computer;
 
 #[derive(Copy, Clone)]
 pub struct ComputerResult {
-    depth: u8,
-    eval: i32,
-    move_: Move,
+    pub depth: u8,
+    pub eval: i32,
+    pub move_: Move,
 }
 
 pub struct ComputerDriver {
     enabled: bool,
-    best: Arc<Mutex<Option<(u32, ComputerResult)>>>,
-    time: Arc<AtomicU32>,
     thread: Option<std::thread::JoinHandle<()>>,
+    inner: Arc<ComputerDriverInner>
+}
+
+struct ComputerDriverInner {
+    best: Mutex<Option<(u32, ComputerResult)>>,
+    time: AtomicU32,
+    computer: Mutex<Computer>
 }
 
 impl ComputerDriver {
     pub fn new() -> Self {
         Self {
             enabled: true,
-            time: Arc::new(AtomicU32::new(0)),
-            best: Arc::new(Mutex::new(None)),
             thread: None,
+            inner: Arc::new(ComputerDriverInner {
+                time: AtomicU32::new(0),
+                best: Mutex::new(None),
+                computer: Mutex::new(Computer::new())
+            })
         }
     }
 
     pub fn set_enabled(&mut self, enabled: bool) {
         self.enabled = enabled;
-        self.time.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+        self.inner.time.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
     }
 
     pub fn set_board(&mut self, board: &Board, color: Color) {
@@ -42,15 +45,14 @@ impl ComputerDriver {
         }
 
         let board = board.clone();
-        let best = self.best.clone();
-        let time = self.time.clone();
-        let now = 1 + self.time.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
-        *self.best.lock().unwrap() = None;
+        let inner = self.inner.clone();
+        let now = 1 + self.inner.time.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+        *inner.best.lock().unwrap() = None;
         self.thread = Some(std::thread::spawn(move || {
-            for depth in 0..=4 {
-                if let Some((eval, move_)) = Computer::get_move(&board, color, depth) {
-                    if time.load(std::sync::atomic::Ordering::SeqCst) == now {
-                        *best.lock().unwrap() = Some((now, ComputerResult { depth, eval, move_ }));
+            for depth in 2..=4 {
+                if let Some((eval, move_)) = inner.computer.lock().unwrap().get_move(&board, color, depth) {
+                    if inner.time.load(std::sync::atomic::Ordering::SeqCst) == now {
+                        *inner.best.lock().unwrap() = Some((now, ComputerResult { depth, eval, move_ }));
                     } else {
                         break;
                     }
@@ -63,8 +65,8 @@ impl ComputerDriver {
     }
 
     pub fn best(&mut self) -> Option<ComputerResult> {
-        self.best.lock().unwrap().and_then(|(time, result)| {
-            if time == self.time.load(std::sync::atomic::Ordering::SeqCst) {
+        self.inner.best.lock().unwrap().and_then(|(time, result)| {
+            if time == self.inner.time.load(std::sync::atomic::Ordering::SeqCst) {
                 Some(result)
             } else {
                 None
@@ -116,7 +118,7 @@ impl BoardDriver {
             BoardDriverCommand::Move(m) => {
                 let valid_move = self.board.piece_at(m.from).is_some_and(|p| {
                     let mut moves = Vec::new();
-                    p.get_moves(&self.board, m.from, &mut moves);
+                    p.get_pseudolegal_moves(&self.board, m.from, &mut moves);
                     self.board.filter_checks(&mut moves, self.color);
                     println!("{moves:?}");
                     moves.iter().any(|piece_move| piece_move.to == m.to)

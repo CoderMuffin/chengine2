@@ -1,6 +1,7 @@
 use std::time::Duration;
 
-use super::*;
+use crate::game::*;
+use crate::driver::*;
 
 use eframe::egui;
 use egui::CornerRadius;
@@ -177,20 +178,20 @@ macro_rules! include_images {
 
 pub fn piece_image(p: &Piece) -> egui::ImageSource<'static> {
     include_images!(
-        format!("../../../assets/{}{}.png", p.color.char(), p.id).as_str(),
+        format!("../../assets/{}{}.png", p.color.char(), p.id).as_str(),
         [
-            "../../../assets/bb.png",
-            "../../../assets/bk.png",
-            "../../../assets/bn.png",
-            "../../../assets/bp.png",
-            "../../../assets/bq.png",
-            "../../../assets/br.png",
-            "../../../assets/wb.png",
-            "../../../assets/wk.png",
-            "../../../assets/wn.png",
-            "../../../assets/wp.png",
-            "../../../assets/wq.png",
-            "../../../assets/wr.png",
+            "../../assets/bb.png",
+            "../../assets/bk.png",
+            "../../assets/bn.png",
+            "../../assets/bp.png",
+            "../../assets/bq.png",
+            "../../assets/br.png",
+            "../../assets/wb.png",
+            "../../assets/wk.png",
+            "../../assets/wn.png",
+            "../../assets/wp.png",
+            "../../assets/wq.png",
+            "../../assets/wr.png",
         ]
     )
 }
