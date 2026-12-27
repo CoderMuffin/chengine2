@@ -406,16 +406,10 @@ impl Board {
         self.to_move = !self.to_move;
     }
 
-    pub fn get_pieces(&self, color: Color) -> Vec<(Square, Piece)> {
-        let mut result = Vec::with_capacity(16);
-        for (i, piece) in self.pieces.iter().enumerate() {
-            if let Some(piece) = piece
-                && piece.color == color
-            {
-                result.push((Square { index: i as u8 }, *piece));
-            }
-        }
-        result
+    pub fn get_pieces(&self, color: Color) -> impl Iterator<Item = (Square, Piece)> {
+        self.pieces.iter().enumerate().filter_map(move |(i, piece)| {
+            piece.and_then(|p| (p.color == color).then_some((Square { index: i as u8 }, p)))
+        })
     }
 
     pub fn filter_checks(&mut self, moves: &mut Vec<Move>, color: Color) {
