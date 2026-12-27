@@ -16,7 +16,7 @@ pub struct ExecutedMove {
 }
 
 #[derive(Debug, Copy, Clone, Hash, PartialEq, Eq)]
-pub struct CastleState(u8);
+pub struct CastleState(pub(crate) u8);
 
 impl CastleState {
     pub const NONE: u8 = 0b0000;
@@ -86,7 +86,7 @@ impl CastleState {
     }
 }
 
-#[derive(Debug, Copy, Clone)]
+#[derive(Debug, Copy, Clone, Eq, PartialEq)]
 pub enum CastleDirection {
     Kingside,
     Queenside,
@@ -104,12 +104,12 @@ pub struct Board {
     king_white: Square,
     king_black: Square,
     pub piece_count: u8,
+    pub zobrist_key: u64,
 }
 
 impl Hash for Board {
     fn hash<H: Hasher>(&self, state: &mut H) {
-        self.pieces.hash(state);
-        self.castle.hash(state);
+        self.zobrist_key.hash(state);
         self.en_passant_target.hash(state);
     }
 }
@@ -122,6 +122,7 @@ impl Board {
     pub fn from_fen(fen: &str) -> Result<Self, &'static str> {
         let mut pieces = [None; 64];
         let mut piece_count = 0;
+        let mut zobrist_key = 0;
 
         let mut king_white = None;
         let mut king_black = None;
@@ -149,17 +150,19 @@ impl Board {
                 }
 
                 let square: Square = (index_x, index_y).into();
-
-                piece_count += 1;
-                pieces[square.i()] = Some(Piece::new(
+                let piece = Piece::new(
                     PieceKind::new(char.to_ascii_lowercase()).ok_or("bad piece char")?,
                     match char.is_uppercase() {
                         true => Color::White,
                         false => Color::Black,
                     },
-                ));
+                );
 
-                if char.to_ascii_lowercase() == 'k' {
+                piece_count += 1;
+                pieces[square.i()] = Some(piece);
+                zobrist_key ^= zobrist::piece(piece, square.i());
+
+                if piece.kind == PieceKind::King {
                     match char.is_uppercase() {
                         true => king_white = Some(square),
                         false => king_black = Some(square),
@@ -170,22 +173,31 @@ impl Board {
             }
         }
 
+        let castle_state = CastleState::from_fen(castling);
+        let to_move = match to_move {
+            "w" => Color::White,
+            "b" => Color::Black,
+            _ => return Err("bad to_move"),
+        };
+
+        zobrist_key ^= zobrist::castle_state(castle_state);
+        if to_move == Color::Black {
+            zobrist_key ^= zobrist::MOVE;
+        }
+
         Ok(Self {
             curr_points: 0,
             pieces: pieces,
-            king_white: king_white.ok_or("No white king on board!")?,
-            king_black: king_black.ok_or("No black king on board!")?,
-            castle: CastleState::from_fen(castling),
+            king_white: king_white.ok_or("no white king on board")?,
+            king_black: king_black.ok_or("no black king on board")?,
+            castle: castle_state,
             piece_count: piece_count,
             en_passant_target: match en_passant_target {
                 "-" => None,
                 t => Some(Square::new(t).ok_or("bad en passant square")?),
             },
-            to_move: match to_move {
-                "w" => Color::White,
-                "b" => Color::Black,
-                _ => return Err("bad to_move"),
-            },
+            to_move,
+            zobrist_key,
         })
     }
 
@@ -259,6 +271,14 @@ impl Board {
             });
     }
 
+    #[inline]
+    pub fn set_piece(&mut self, index: usize, piece: Option<Piece>) {
+        let old = self.pieces[index];
+        self.zobrist_key ^= old.map_or(0, |p| zobrist::piece(p, index));
+        self.zobrist_key ^= piece.map_or(0, |p| zobrist::piece(p, index));
+        self.pieces[index] = piece;
+    }
+
     pub fn do_move(
         &mut self,
         Move {
@@ -276,7 +296,11 @@ impl Board {
 
         let was_en_passant = moved.kind == PieceKind::Pawn && self.en_passant_target == Some(to);
 
-        let taken_i = if was_en_passant { Square::index(tx, fy) } else { to.i() };
+        let taken_i = if was_en_passant {
+            Square::index(tx, fy)
+        } else {
+            to.i()
+        };
 
         //get value
         let (taken, mut delta_points) = match self.pieces[taken_i] {
@@ -304,15 +328,15 @@ impl Board {
             match tx as i8 - fx as i8 {
                 2 => {
                     //kingside
-                    self.pieces[Square::index(5, ty)] = self.pieces[Square::index(7, ty)];
-                    self.pieces[Square::index(7, ty)] = None;
+                    self.set_piece(Square::index(5, ty), self.pieces[Square::index(7, ty)]);
+                    self.set_piece(Square::index(7, ty), None);
                     castle_direction = CastleDirection::Kingside;
                     delta_points += 3;
                 }
                 -2 => {
                     //queenside
-                    self.pieces[Square::index(3, ty)] = self.pieces[Square::index(0, ty)];
-                    self.pieces[Square::index(0, ty)] = None;
+                    self.set_piece(Square::index(3, ty), self.pieces[Square::index(0, ty)]);
+                    self.set_piece(Square::index(0, ty), None);
                     castle_direction = CastleDirection::Queenside;
                     delta_points += 2;
                 }
@@ -334,6 +358,8 @@ impl Board {
             }
         }
 
+        self.zobrist_key ^= zobrist::castle_state(old_castle) ^ zobrist::castle_state(self.castle);
+
         let mut promoted = false;
         if moved.kind == PieceKind::Pawn {
             let their_back_rank = match moved.color {
@@ -353,13 +379,14 @@ impl Board {
             }
         }
 
-        self.pieces[taken_i] = None;
-        self.pieces[to.i()] = Some(moved);
-        self.pieces[from.i()] = None;
+        self.set_piece(taken_i, None);
+        self.set_piece(to.i(), Some(moved));
+        self.set_piece(from.i(), None);
 
         delta_points = moved.color.sign(delta_points);
         self.curr_points += delta_points;
         self.to_move = !self.to_move;
+        self.zobrist_key ^= zobrist::MOVE;
 
         ExecutedMove {
             from,
@@ -399,7 +426,10 @@ impl Board {
             to.i()
         };
 
-        let moved = self.pieces[to.i()].as_mut().expect("no piece to move!");
+        let mut moved = self.pieces[to.i()].expect("no piece to move!");
+        if promoted {
+            moved = Piece::new(PieceKind::Pawn, moved.color);
+        }
 
         if taken.is_some() {
             self.piece_count += 1;
@@ -412,36 +442,38 @@ impl Board {
             }
         }
 
-        if promoted {
-            *moved = Piece::new(PieceKind::Pawn, moved.color);
-        }
-
-        self.pieces[from.i()] = Some(*moved);
-        self.pieces[to.i()] = None;
-        self.pieces[taken_i] = taken;
+        self.set_piece(from.i(), Some(moved));
+        self.set_piece(to.i(), None);
+        self.set_piece(taken_i, taken);
 
         match castle_direction {
             CastleDirection::Kingside => {
-                self.pieces[Square::index(7, fy)] = self.pieces[Square::index(5, fy)];
-                self.pieces[Square::index(5, fy)] = None;
+                self.set_piece(Square::index(7, fy), self.pieces[Square::index(5, fy)]);
+                self.set_piece(Square::index(5, fy), None);
             }
             CastleDirection::Queenside => {
-                self.pieces[Square::index(0, fy)] = self.pieces[Square::index(3, fy)];
-                self.pieces[Square::index(3, fy)] = None;
+                self.set_piece(Square::index(0, fy), self.pieces[Square::index(3, fy)]);
+                self.set_piece(Square::index(3, fy), None);
             }
             CastleDirection::None => {}
         }
+
+        self.zobrist_key ^= zobrist::castle_state(self.castle) ^ zobrist::castle_state(castle);
 
         self.castle = castle;
         self.en_passant_target = en_passant_target;
         self.curr_points -= delta_points;
         self.to_move = !self.to_move;
+        self.zobrist_key ^= zobrist::MOVE;
     }
 
     pub fn get_pieces(&self, color: Color) -> impl Iterator<Item = (Square, Piece)> {
-        self.pieces.iter().enumerate().filter_map(move |(i, piece)| {
-            piece.and_then(|p| (p.color == color).then_some((Square { index: i as u8 }, p)))
-        })
+        self.pieces
+            .iter()
+            .enumerate()
+            .filter_map(move |(i, piece)| {
+                piece.and_then(|p| (p.color == color).then_some((Square { index: i as u8 }, p)))
+            })
     }
 
     pub fn filter_checks(&mut self, moves: &mut Vec<Move>, color: Color) {
@@ -477,9 +509,12 @@ impl Board {
             for xy in 1i8.. {
                 if let Some(dest) = square + (xy * signs.0, xy * signs.1) {
                     if let Some(piece) = self.piece_at(dest) {
-                        if (piece.kind == PieceKind::Queen || piece.kind == signs.2) && piece.color == !color {
+                        if (piece.kind == PieceKind::Queen || piece.kind == signs.2)
+                            && piece.color == !color
+                        {
                             return true;
-                        } else if piece.kind == PieceKind::King && xy == 1 && piece.color == !color {
+                        } else if piece.kind == PieceKind::King && xy == 1 && piece.color == !color
+                        {
                             return true;
                         } else {
                             break;

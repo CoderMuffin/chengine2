@@ -158,6 +158,8 @@ impl BoardDriver {
             return BoardDriverResponse::GameOver(result);
         }
 
+        debug_assert!(Board::from_fen(self.board.fen().as_str()).unwrap().zobrist_key == self.board.zobrist_key);
+
         BoardDriverResponse::Ok
     }
 }

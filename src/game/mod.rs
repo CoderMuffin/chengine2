@@ -4,6 +4,7 @@ mod board;
 mod piece;
 mod r#move;
 mod square;
+pub mod zobrist;
 
 #[derive(Clone, Copy, PartialEq, Debug, Eq, Hash)]
 pub enum Color {
