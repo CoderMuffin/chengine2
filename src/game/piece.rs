@@ -2,8 +2,8 @@ use super::*;
 
 #[derive(Copy, Clone, Debug, Hash, PartialEq, Eq)]
 pub struct Piece {
-    pub id: char,
     pub points: i32,
+    pub id: char,
     pub color: Color,
 }
 
@@ -45,10 +45,14 @@ impl Piece {
                     }
                 }
             }
-            if let Some(dest) = from + (1, pawn_dir) && board.is_color(dest, !self.color) {
+            if let Some(dest) = from + (1, pawn_dir)
+                && (board.en_passant_target == Some(dest) || board.is_color(dest, !self.color))
+            {
                 moves.push(Move::new(from, dest));
             }
-            if let Some(dest) = from + (-1, pawn_dir) && board.is_color(dest, !self.color) {
+            if let Some(dest) = from + (-1, pawn_dir)
+                && (board.en_passant_target == Some(dest) || board.is_color(dest, !self.color))
+            {
                 moves.push(Move::new(from, dest));
             }
         } else if self.id == 'n' {
@@ -62,13 +66,13 @@ impl Piece {
                 (2, -1),
                 (-2, -1),
             ] {
-                if let Some(dest) = from + square {
-                    if !board.is_color(dest, self.color) {
-                        moves.push(Move::new(from, dest));
-                    }
+                if let Some(dest) = from + square
+                    && !board.is_color(dest, self.color)
+                {
+                    moves.push(Move::new(from, dest));
                 }
             }
-        } else if self.id == 'b' {
+        } else if self.id == 'b' || self.id == 'q' {
             for signs in [(1i8, 1i8), (1, -1), (-1, -1), (-1, 1)] {
                 for xy in 1i8.. {
                     if let Some(dest) = from + (xy * signs.0, xy * signs.1) {
@@ -85,34 +89,8 @@ impl Piece {
                     }
                 }
             }
-        } else if self.id == 'r' {
+        } else if self.id == 'r' || self.id == 'q' {
             for signs in [(1i8, 0i8), (-1, 0), (0, -1), (0, 1)] {
-                for xy in 1i8.. {
-                    if let Some(dest) = from + (xy * signs.0, xy * signs.1) {
-                        if !board.occupied(dest) {
-                            moves.push(Move::new(from, dest));
-                        } else {
-                            if board.is_color(dest, !self.color) {
-                                moves.push(Move::new(from, dest))
-                            }
-                            break;
-                        }
-                    } else {
-                        break;
-                    }
-                }
-            }
-        } else if self.id == 'q' {
-            for signs in [
-                (1i8, 0i8),
-                (-1, 0),
-                (0, -1),
-                (0, 1),
-                (1, 1),
-                (1, -1),
-                (-1, -1),
-                (-1, 1),
-            ] {
                 for xy in 1i8.. {
                     if let Some(dest) = from + (xy * signs.0, xy * signs.1) {
                         if !board.occupied(dest) {
@@ -139,15 +117,18 @@ impl Piece {
                 (-1, -1),
                 (-1, 1),
             ] {
-                if let Some(dest) = from + dir {
-                    if !board.is_color(dest, self.color) {
-                        moves.push(Move::new(from, dest));
-                    }
+                if let Some(dest) = from + dir
+                    && !board.is_color(dest, self.color)
+                {
+                    moves.push(Move::new(from, dest));
                 }
             }
 
             if !board.is_in_check(from, self.color) {
-                if board.castle.get(CastleState::color(self.color) & CastleState::KING) {
+                if board
+                    .castle
+                    .get(CastleState::color(self.color) & CastleState::KING)
+                {
                     let mut can_castle = true;
                     let dest = (from + (-2, 0)).unwrap();
                     for sq in [(from + (-1, 0)).unwrap(), dest] {
@@ -161,7 +142,10 @@ impl Piece {
                     }
                 }
 
-                if board.castle.get(CastleState::color(self.color) & CastleState::QUEEN) {
+                if board
+                    .castle
+                    .get(CastleState::color(self.color) & CastleState::QUEEN)
+                {
                     let mut can_castle = true;
                     let dest = (from + (2, 0)).unwrap();
                     for sq in [(from + (1, 0)).unwrap(), dest] {

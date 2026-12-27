@@ -47,7 +47,7 @@ impl ComputerDriver {
         self.analyze();
     }
 
-    pub fn set_board(&mut self, board: &Board) {
+    pub fn set_board(&mut self, board: Board) {
         *self.inner.board.lock().unwrap() = Some(board.clone());
         if !self.enabled {
             return;
@@ -116,7 +116,7 @@ impl BoardDriver {
     pub fn new() -> Self {
         let board = Board::new();
         let mut computer_driver = ComputerDriver::new();
-        computer_driver.set_board(&board);
+        computer_driver.set_board(board.clone());
 
         Self {
             board,
@@ -152,7 +152,7 @@ impl BoardDriver {
             }
         }
 
-        self.computer_driver.set_board(&self.board);
+        self.computer_driver.set_board(self.board.clone());
 
         if let Some(result) = self.board.is_game_over() {
             return BoardDriverResponse::GameOver(result);

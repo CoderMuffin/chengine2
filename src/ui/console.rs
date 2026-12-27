@@ -91,6 +91,9 @@ impl ConsoleBoardDisplay {
                 self.driver.process(BoardDriverCommand::Undo)
             } else if input == "quit" {
                 break;
+            } else if input == "fen" {
+                println!("{}", self.driver.board.fen());
+                continue;
             } else if input == "cpu" {
                 if let Some(ComputerResult { depth, eval, move_ }) =
                     self.driver.computer_driver.best()

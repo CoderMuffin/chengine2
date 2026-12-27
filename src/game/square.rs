@@ -18,15 +18,18 @@ impl Square {
         ).into())
     }
 
+    #[inline]
     pub fn xy(&self) -> (u8, u8) {
         (self.index % 8, self.index / 8)
     }
 
+    #[inline]
     pub fn index(x: u8, y: u8) -> usize {
         debug_assert!(x < 8 && y < 8);
         (y * 8 + x) as usize
     }
 
+    #[inline]
     pub fn i(&self) -> usize {
         self.index as usize
     }

@@ -2,6 +2,7 @@ use std::hash::{Hash, Hasher};
 
 use super::*;
 
+#[derive(Debug)]
 pub struct ExecutedMove {
     pub from: Square,
     pub to: Square,
@@ -9,10 +10,12 @@ pub struct ExecutedMove {
     pub delta_points: i32,
     pub taken: Option<Piece>,
     pub castle: CastleState,
+    pub en_passant_target: Option<Square>,
     pub castle_direction: CastleDirection,
+    pub was_en_passant: bool,
 }
 
-#[derive(Copy, Clone, Hash, PartialEq, Eq)]
+#[derive(Debug, Copy, Clone, Hash, PartialEq, Eq)]
 pub struct CastleState(u8);
 
 impl CastleState {
@@ -83,7 +86,7 @@ impl CastleState {
     }
 }
 
-#[derive(Copy, Clone)]
+#[derive(Debug, Copy, Clone)]
 pub enum CastleDirection {
     Kingside,
     Queenside,
@@ -94,7 +97,7 @@ pub enum CastleDirection {
 pub struct Board {
     pieces: [Option<Piece>; 64],
     pub castle: CastleState,
-    en_passant_target: Option<Square>,
+    pub en_passant_target: Option<Square>,
     pub to_move: Color,
     // derivable cache
     curr_points: i32,
@@ -252,7 +255,6 @@ impl Board {
                 let mut moves = Vec::new();
                 p.get_pseudolegal_moves(&self, m.from, &mut moves);
                 self.clone().filter_checks(&mut moves, self.to_move);
-                println!("{moves:?}");
                 moves.iter().any(|piece_move| piece_move.to == m.to)
             });
     }
@@ -268,10 +270,16 @@ impl Board {
         let (fx, fy) = from.xy();
         let (tx, ty) = to.xy();
         let old_castle = self.castle;
+        let old_en_passant_target = self.en_passant_target;
         let mut castle_direction = CastleDirection::None;
+        let mut moved = self.pieces[from.i()].expect("no piece to move!");
+
+        let was_en_passant = moved.id == 'p' && self.en_passant_target == Some(to);
+
+        let taken_i = if was_en_passant { Square::index(tx, fy) } else { to.i() };
 
         //get value
-        let (taken, mut delta_points) = match self.pieces[to.i()] {
+        let (taken, mut delta_points) = match self.pieces[taken_i] {
             Some(taken) => {
                 self.piece_count -= 1;
                 (Some(taken), taken.points)
@@ -279,22 +287,7 @@ impl Board {
             None => (None, 0),
         };
 
-        let moved = self.pieces[from.i()].expect("no piece to move!");
-
-        let mut promoted = false;
-        if moved.id == 'p' {
-            if ty
-                == match moved.color {
-                    Color::White => 7,
-                    Color::Black => 0,
-                }
-            {
-                let piece = Piece::new(promotion, moved.color);
-                self.pieces[to.i()] = Some(piece);
-                delta_points += piece.points;
-                promoted = true;
-            }
-        }
+        self.en_passant_target = None;
 
         // castling
         if moved.id == 'k' {
@@ -326,7 +319,11 @@ impl Board {
                 _ => {}
             }
         } else if moved.id == 'r' {
-            if fx == 0 || fx == 7 {
+            let back_rank = match moved.color {
+                Color::White => 0,
+                Color::Black => 7,
+            };
+            if (fx == 0 || fx == 7) && fy == back_rank {
                 self.castle.clear(
                     CastleState::color(moved.color)
                         & match fx {
@@ -337,7 +334,26 @@ impl Board {
             }
         }
 
-        //move piece
+        let mut promoted = false;
+        if moved.id == 'p' {
+            let their_back_rank = match moved.color {
+                Color::White => 7,
+                Color::Black => 0,
+            };
+            if ty == their_back_rank {
+                moved = Piece::new(promotion, moved.color);
+                delta_points += moved.points;
+                promoted = true;
+            }
+
+            if ty > fy && ty - fy == 2 {
+                self.en_passant_target = Some((fx, fy + 1).into());
+            } else if ty < fy && fy - ty == 2 {
+                self.en_passant_target = Some((fx, fy - 1).into());
+            }
+        }
+
+        self.pieces[taken_i] = None;
         self.pieces[to.i()] = Some(moved);
         self.pieces[from.i()] = None;
 
@@ -352,7 +368,9 @@ impl Board {
             taken,
             promoted,
             castle: old_castle,
-            castle_direction
+            castle_direction,
+            en_passant_target: old_en_passant_target,
+            was_en_passant,
         }
     }
 
@@ -365,10 +383,22 @@ impl Board {
             taken,
             promoted,
             castle,
-            castle_direction
+            castle_direction,
+            en_passant_target,
+            was_en_passant,
         }: &ExecutedMove,
     ) {
         let (_fx, fy) = from.xy();
+        let (tx, ty) = to.xy();
+        let taken_i = if was_en_passant {
+            Square::index(
+                tx as u8,
+                (ty as i8 + taken.unwrap().color.sign(1) as i8) as u8,
+            )
+        } else {
+            to.i()
+        };
+
         let moved = self.pieces[to.i()].as_mut().expect("no piece to move!");
 
         if taken.is_some() {
@@ -383,11 +413,12 @@ impl Board {
         }
 
         if promoted {
-            self.pieces[from.i()] = Some(Piece::new('p', moved.color));
-        } else {
-            self.pieces[from.i()] = Some(*moved);
+            *moved = Piece::new('p', moved.color);
         }
-        self.pieces[to.i()] = taken;
+
+        self.pieces[from.i()] = Some(*moved);
+        self.pieces[to.i()] = None;
+        self.pieces[taken_i] = taken;
 
         match castle_direction {
             CastleDirection::Kingside => {
@@ -402,6 +433,7 @@ impl Board {
         }
 
         self.castle = castle;
+        self.en_passant_target = en_passant_target;
         self.curr_points -= delta_points;
         self.to_move = !self.to_move;
     }
