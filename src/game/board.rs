@@ -152,7 +152,7 @@ impl Board {
 
                 piece_count += 1;
                 pieces[square.i()] = Some(Piece::new(
-                    char.to_ascii_lowercase(),
+                    PieceKind::new(char.to_ascii_lowercase()).ok_or("bad piece char")?,
                     match char.is_uppercase() {
                         true => Color::White,
                         false => Color::Black,
@@ -173,8 +173,8 @@ impl Board {
         Ok(Self {
             curr_points: 0,
             pieces: pieces,
-            king_white: king_white.expect("No white king on board!"),
-            king_black: king_black.expect("No black king on board!"),
+            king_white: king_white.ok_or("No white king on board!")?,
+            king_black: king_black.ok_or("No black king on board!")?,
             castle: CastleState::from_fen(castling),
             piece_count: piece_count,
             en_passant_target: match en_passant_target {
@@ -199,7 +199,7 @@ impl Board {
                         fen += &empty.to_string();
                         empty = 0;
                     }
-                    fen.push(piece.color.case(piece.id));
+                    fen.push(piece.color.case(piece.kind.char()));
                 } else {
                     empty += 1;
                 }
@@ -244,7 +244,7 @@ impl Board {
         };
         debug_assert!(
             self.piece_at(sq)
-                .is_some_and(|p| p.id == 'k' && p.color == color)
+                .is_some_and(|p| p.kind == PieceKind::King && p.color == color)
         );
         self.is_in_check(sq, color)
     }
@@ -274,7 +274,7 @@ impl Board {
         let mut castle_direction = CastleDirection::None;
         let mut moved = self.pieces[from.i()].expect("no piece to move!");
 
-        let was_en_passant = moved.id == 'p' && self.en_passant_target == Some(to);
+        let was_en_passant = moved.kind == PieceKind::Pawn && self.en_passant_target == Some(to);
 
         let taken_i = if was_en_passant { Square::index(tx, fy) } else { to.i() };
 
@@ -290,7 +290,7 @@ impl Board {
         self.en_passant_target = None;
 
         // castling
-        if moved.id == 'k' {
+        if moved.kind == PieceKind::King {
             match moved.color {
                 Color::White => {
                     self.king_white = to;
@@ -318,7 +318,7 @@ impl Board {
                 }
                 _ => {}
             }
-        } else if moved.id == 'r' {
+        } else if moved.kind == PieceKind::Rook {
             let back_rank = match moved.color {
                 Color::White => 0,
                 Color::Black => 7,
@@ -335,7 +335,7 @@ impl Board {
         }
 
         let mut promoted = false;
-        if moved.id == 'p' {
+        if moved.kind == PieceKind::Pawn {
             let their_back_rank = match moved.color {
                 Color::White => 7,
                 Color::Black => 0,
@@ -405,7 +405,7 @@ impl Board {
             self.piece_count += 1;
         }
 
-        if moved.id == 'k' {
+        if moved.kind == PieceKind::King {
             match moved.color {
                 Color::White => self.king_white = from,
                 Color::Black => self.king_black = from,
@@ -413,7 +413,7 @@ impl Board {
         }
 
         if promoted {
-            *moved = Piece::new('p', moved.color);
+            *moved = Piece::new(PieceKind::Pawn, moved.color);
         }
 
         self.pieces[from.i()] = Some(*moved);
@@ -465,21 +465,21 @@ impl Board {
     pub fn is_in_check(&self, square: Square, color: Color) -> bool {
         // rooks/bishops/queens
         for signs in &[
-            (1i8, 0i8, 'r'),
-            (-1, 0, 'r'),
-            (0, -1, 'r'),
-            (0, 1, 'r'),
-            (1, 1, 'b'),
-            (1, -1, 'b'),
-            (-1, -1, 'b'),
-            (-1, 1, 'b'),
+            (1i8, 0i8, PieceKind::Rook),
+            (-1, 0, PieceKind::Rook),
+            (0, -1, PieceKind::Rook),
+            (0, 1, PieceKind::Rook),
+            (1, 1, PieceKind::Bishop),
+            (1, -1, PieceKind::Bishop),
+            (-1, -1, PieceKind::Bishop),
+            (-1, 1, PieceKind::Bishop),
         ] {
             for xy in 1i8.. {
                 if let Some(dest) = square + (xy * signs.0, xy * signs.1) {
                     if let Some(piece) = self.piece_at(dest) {
-                        if (piece.id == 'q' || piece.id == signs.2) && piece.color == !color {
+                        if (piece.kind == PieceKind::Queen || piece.kind == signs.2) && piece.color == !color {
                             return true;
-                        } else if piece.id == 'k' && xy == 1 && piece.color == !color {
+                        } else if piece.kind == PieceKind::King && xy == 1 && piece.color == !color {
                             return true;
                         } else {
                             break;
@@ -504,7 +504,7 @@ impl Board {
         ] {
             if let Some(dest) = square + jump {
                 if let Some(piece) = self.piece_at(dest) {
-                    if piece.id == 'n' && piece.color != color {
+                    if piece.kind == PieceKind::Knight && piece.color == !color {
                         return true;
                     }
                 }
@@ -514,14 +514,14 @@ impl Board {
         // pawns
         if let Some(dest) = square + (-1, color.sign(1) as i8)
             && let Some(piece) = self.piece_at(dest)
-            && piece.id == 'p'
+            && piece.kind == PieceKind::Pawn
             && piece.color == !color
         {
             return true;
         }
         if let Some(dest) = square + (1, color.sign(1) as i8)
             && let Some(piece) = self.piece_at(dest)
-            && piece.id == 'p'
+            && piece.kind == PieceKind::Pawn
             && piece.color == !color
         {
             return true;

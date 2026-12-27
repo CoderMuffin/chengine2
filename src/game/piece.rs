@@ -1,9 +1,45 @@
 use super::*;
 
+#[repr(u8)]
+#[derive(Copy, Clone, Debug, Hash, PartialEq, Eq)]
+pub enum PieceKind {
+    King,
+    Queen,
+    Rook,
+    Bishop,
+    Knight,
+    Pawn,
+}
+
+impl PieceKind {
+    pub const fn new(id: char) -> Option<Self> {
+        Some(match id.to_ascii_lowercase() {
+            'k' => Self::King,
+            'q' => Self::Queen,
+            'r' => Self::Rook,
+            'b' => Self::Bishop,
+            'n' => Self::Knight,
+            'p' => Self::Pawn,
+            _ => return None,
+        })
+    }
+
+    pub const fn char(&self) -> char {
+        match self {
+            Self::King => 'k',
+            Self::Queen => 'q',
+            Self::Rook => 'r',
+            Self::Bishop => 'b',
+            Self::Knight => 'n',
+            Self::Pawn => 'p',
+        }
+    }
+}
+
 #[derive(Copy, Clone, Debug, Hash, PartialEq, Eq)]
 pub struct Piece {
     pub points: i32,
-    pub id: char,
+    pub kind: PieceKind,
     pub color: Color,
 }
 
@@ -15,25 +51,24 @@ impl Piece {
     pub const VALUE_KNIGHT: i32 = 300;
     pub const VALUE_PAWN: i32 = 100;
 
-    pub fn new(id: char, color: Color) -> Piece {
+    pub fn new(kind: PieceKind, color: Color) -> Piece {
         Piece {
-            id: id,
-            color: color,
-            points: match id {
-                'k' => Self::VALUE_KING,
-                'q' => Self::VALUE_QUEEN,
-                'r' => Self::VALUE_ROOK,
-                'b' => Self::VALUE_BISHOP,
-                'n' => Self::VALUE_KNIGHT,
-                'p' => Self::VALUE_PAWN,
-                _ => panic!("Invalid piece '{}'", id),
+            kind,
+            color,
+            points: match kind {
+                PieceKind::King => Self::VALUE_KING,
+                PieceKind::Queen => Self::VALUE_QUEEN,
+                PieceKind::Rook => Self::VALUE_ROOK,
+                PieceKind::Bishop => Self::VALUE_BISHOP,
+                PieceKind::Knight => Self::VALUE_KNIGHT,
+                PieceKind::Pawn => Self::VALUE_PAWN,
             },
         }
     }
 
     pub fn get_pseudolegal_moves(&self, board: &Board, from: Square, moves: &mut Vec<Move>) {
         let pawn_dir = self.color.sign(1) as i8;
-        if self.id == 'p' {
+        if self.kind == PieceKind::Pawn {
             if let Some(dest) = from + (0, pawn_dir) {
                 if !board.occupied(dest) {
                     moves.push(Move::new(from, dest));
@@ -55,7 +90,7 @@ impl Piece {
             {
                 moves.push(Move::new(from, dest));
             }
-        } else if self.id == 'n' {
+        } else if self.kind == PieceKind::Knight {
             for square in [
                 (1, 2),
                 (-1, 2),
@@ -72,7 +107,7 @@ impl Piece {
                     moves.push(Move::new(from, dest));
                 }
             }
-        } else if self.id == 'b' || self.id == 'q' {
+        } else if self.kind == PieceKind::Bishop || self.kind == PieceKind::Queen {
             for signs in [(1i8, 1i8), (1, -1), (-1, -1), (-1, 1)] {
                 for xy in 1i8.. {
                     if let Some(dest) = from + (xy * signs.0, xy * signs.1) {
@@ -89,7 +124,7 @@ impl Piece {
                     }
                 }
             }
-        } else if self.id == 'r' || self.id == 'q' {
+        } else if self.kind == PieceKind::Rook || self.kind == PieceKind::Queen {
             for signs in [(1i8, 0i8), (-1, 0), (0, -1), (0, 1)] {
                 for xy in 1i8.. {
                     if let Some(dest) = from + (xy * signs.0, xy * signs.1) {
@@ -106,7 +141,7 @@ impl Piece {
                     }
                 }
             }
-        } else if self.id == 'k' {
+        } else if self.kind == PieceKind::King {
             for dir in [
                 (1i8, 0i8),
                 (-1, 0),

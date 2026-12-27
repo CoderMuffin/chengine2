@@ -4,7 +4,7 @@ use super::*;
 pub struct Move {
     pub from: Square,
     pub to: Square,
-    pub promotion: char,
+    pub promotion: PieceKind,
 }
 
 impl Move {
@@ -12,11 +12,11 @@ impl Move {
         Self {
             from,
             to,
-            promotion: 'q',
+            promotion: PieceKind::Queen
         }
     }
 
-    pub fn promotion(from: Square, to: Square, target: char) -> Self {
+    pub fn promotion(from: Square, to: Square, target: PieceKind) -> Self {
         Self {
             from,
             to,
@@ -35,18 +35,16 @@ impl Move {
             from,
             to,
             promotion: if uci.len() == 5 && let Some(target) = uci[4..5].chars().next() {
-                target
+                PieceKind::new(target)?
             } else {
-                'q'
+                PieceKind::Queen
             },
         })
     }
 
     pub fn to_uci(&self) -> String {
         let mut s = format!("{}{}", self.from, self.to);
-        if self.promotion != ' ' {
-            s.push(self.promotion);
-        }
+        s.push(self.promotion.char());
         s
     }
 }

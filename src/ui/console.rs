@@ -58,7 +58,7 @@ impl ConsoleBoardDisplay {
                             Color::White => &piece_w,
                             Color::Black => &piece_b,
                         },
-                        piece.color.case(piece.id)
+                        piece.color.case(piece.kind.char())
                     );
                 } else {
                     print!("{}   \x1b[0m", highlight_color);

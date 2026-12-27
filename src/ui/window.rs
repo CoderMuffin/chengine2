@@ -163,7 +163,7 @@ impl eframe::App for WindowBoardDisplay {
 
                     painter.rect_filled(rect, 4, black);
                     let split_x = ui.animate_value_with_time(
-                        Id::unique("eval"),
+                        ui.scope_id().with("eval"),
                         egui::lerp(rect.left()..=rect.right(), share),
                         0.2,
                     );
@@ -206,7 +206,7 @@ macro_rules! include_images {
 
 pub fn piece_image(p: &Piece) -> egui::ImageSource<'static> {
     include_images!(
-        format!("../../assets/{}{}.png", p.color.char(), p.id).as_str(),
+        format!("../../assets/{}{}.png", p.color.char(), p.kind.char()).as_str(),
         [
             "../../assets/bb.png",
             "../../assets/bk.png",
